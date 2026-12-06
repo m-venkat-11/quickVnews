@@ -123,18 +123,21 @@ export default async function HomePage() {
                 Full brief →
               </Link>
             </div>
-            {wire.map((a) => (
+            {wire.map((a, idx) => (
               <Link key={a.id} href={`/article/${a.id}`} className="wire-item">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className={`badge ${a.priority.toLowerCase()}`}>{a.priority}</span>
-                    <span className="tag">{CATEGORY_BY_SLUG[a.category]?.short ?? a.category}</span>
-                    {a.gs_paper && <span className="badge gs">{a.gs_paper}</span>}
+                <span className="wire-num">{String(idx + 1).padStart(2, '0')}</span>
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center gap-2">
+                      <span className={`badge ${a.priority.toLowerCase()}`}>{a.priority}</span>
+                      <span className="tag">{CATEGORY_BY_SLUG[a.category]?.short ?? a.category}</span>
+                      {a.gs_paper && <span className="badge gs">{a.gs_paper}</span>}
+                    </div>
+                    <span className="mono small muted">{relTime(a.published_at)}</span>
                   </div>
-                  <span className="mono small muted">{relTime(a.published_at)}</span>
+                  <div className="wire-item-title">{a.title.replace(/^Sample briefing — /, '')}</div>
+                  <span className="small muted">{a.source_name.replace(/ \(sample\)$/, '')}</span>
                 </div>
-                <div className="wire-item-title">{a.title.replace(/^Sample briefing — /, '')}</div>
-                <span className="small muted">{a.source_name.replace(/ \(sample\)$/, '')}</span>
               </Link>
             ))}
           </div>

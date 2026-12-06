@@ -129,10 +129,12 @@ export function SettingsForm() {
                 setTheme(t);
                 localStorage.setItem('meridian-theme', t);
                 document.documentElement.dataset.theme = t;
+                const m = document.querySelector('meta[name="theme-color"]');
+                if (m) m.setAttribute('content', t === 'light' ? '#f6f3ec' : '#0b0d11');
               }}
             >
               <Icon name={t === 'dark' ? 'moon' : 'sun'} size={13} />
-              <span>{t === 'dark' ? 'Dark Obsidian' : 'Light Paper'}</span>
+              <span>{t === 'dark' ? 'Dark Obsidian' : 'Light Alabaster'}</span>
             </button>
           ))}
         </div>

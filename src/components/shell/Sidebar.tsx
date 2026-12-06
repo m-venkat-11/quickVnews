@@ -32,25 +32,22 @@ const STUDY: { href: string; label: string; icon: string }[] = [
   { href: '/tools', label: 'Study Tools', icon: 'wrench' },
 ];
 
-export function Sidebar() {
+export function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
 
   return (
-    <aside className="sidebar" aria-label="Primary navigation">
-      <Link href="/" className="brand" aria-label="MERIDIAN BRIEF home">
-        <span className="brand-mark"><MeridianLogo size={20} /></span>
-        <span>
-          <span className="brand-name">MERIDIAN <span>BRIEF</span></span>
-          <span className="brand-sub">Intelligence Desk</span>
-        </span>
-      </Link>
-
+    <>
       <nav className="nav-section" aria-label="Intelligence Desks">
         <div className="nav-label">Briefings</div>
         {PRIMARY.map((item) => (
-          <Link key={item.href} href={item.href} className={`nav-link${isActive(item.href) ? ' active' : ''}`}>
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={`nav-link${isActive(item.href) ? ' active' : ''}`}
+          >
             <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
             {item.label}
           </Link>
@@ -60,7 +57,12 @@ export function Sidebar() {
       <nav className="nav-section" aria-label="Subject Domains">
         <div className="nav-label">Domains</div>
         {DOMAINS.map((item) => (
-          <Link key={item.href} href={item.href} className={`nav-link${isActive(item.href) ? ' active' : ''}`}>
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={`nav-link${isActive(item.href) ? ' active' : ''}`}
+          >
             <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
             {item.label}
           </Link>
@@ -70,21 +72,49 @@ export function Sidebar() {
       <nav className="nav-section" aria-label="Study and System" style={{ marginTop: 'auto' }}>
         <div className="nav-label">Preparation</div>
         {STUDY.map((item) => (
-          <Link key={item.href} href={item.href} className={`nav-link${isActive(item.href) ? ' active' : ''}`}>
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={`nav-link${isActive(item.href) ? ' active' : ''}`}
+          >
             <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
             {item.label}
           </Link>
         ))}
         <div className="nav-label" style={{ marginTop: 6 }}>System</div>
-        <Link href="/settings" className={`nav-link${pathname.startsWith('/settings') ? ' active' : ''}`}>
+        <Link
+          href="/settings"
+          onClick={onNavigate}
+          className={`nav-link${pathname.startsWith('/settings') ? ' active' : ''}`}
+        >
           <span className="nl-icon"><Icon name="settings" size={16} /></span>
           Preferences
         </Link>
-        <Link href="/admin" className={`nav-link${pathname.startsWith('/admin') ? ' active' : ''}`}>
+        <Link
+          href="/admin"
+          onClick={onNavigate}
+          className={`nav-link${pathname.startsWith('/admin') ? ' active' : ''}`}
+        >
           <span className="nl-icon"><Icon name="activity" size={16} /></span>
           Pipeline Health
         </Link>
       </nav>
+    </>
+  );
+}
+
+export function Sidebar() {
+  return (
+    <aside className="sidebar" aria-label="Primary navigation">
+      <Link href="/" className="brand" aria-label="MERIDIAN BRIEF home">
+        <span className="brand-mark"><MeridianLogo size={20} /></span>
+        <span>
+          <span className="brand-name">MERIDIAN <span>BRIEF</span></span>
+          <span className="brand-sub">Intelligence Desk</span>
+        </span>
+      </Link>
+      <SidebarLinks />
     </aside>
   );
 }

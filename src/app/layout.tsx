@@ -30,7 +30,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#080c12',
+  themeColor: '#0b0d11',
   width: 'device-width',
   initialScale: 1,
 };
@@ -52,7 +52,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem('meridian-theme')||localStorage.getItem('prism-theme');if(s==='light'||s==='dark'){document.documentElement.dataset.theme=s;}}catch(e){}})();`,
+            __html: `(function(){try{var s=localStorage.getItem('meridian-theme')||localStorage.getItem('prism-theme');if(s==='light'||s==='dark'){document.documentElement.dataset.theme=s;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',s==='light'?'#f6f3ec':'#0b0d11');}}catch(e){}})();`,
           }}
         />
         <AppShell>{children}</AppShell>

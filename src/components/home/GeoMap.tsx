@@ -276,18 +276,21 @@ export function GeoMap({
               No dispatches tagged for this theatre in the selected window.
             </div>
           ) : (
-            filtered.map((a) => (
+            filtered.map((a, idx) => (
               <Link key={a.id} href={`/article/${a.id}`} className="wire-item">
-                <div className="flex items-center justify-between gap-2">
-                  <span className={`badge ${a.priority.toLowerCase()}`}>{a.priority}</span>
-                  <span className="mono small muted">{relTime(a.published_at)}</span>
-                </div>
-                <div className="wire-item-title">{a.title}</div>
-                {a.india_angle && (
-                  <div className="small muted" style={{ lineHeight: 1.4 }}>
-                    {a.india_angle}
+                <span className="wire-num">{String(idx + 1).padStart(2, '0')}</span>
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className={`badge ${a.priority.toLowerCase()}`}>{a.priority}</span>
+                    <span className="mono small muted">{relTime(a.published_at)}</span>
                   </div>
-                )}
+                  <div className="wire-item-title">{a.title}</div>
+                  {a.india_angle && (
+                    <div className="small muted mt-1" style={{ lineHeight: 1.42 }}>
+                      {a.india_angle}
+                    </div>
+                  )}
+                </div>
               </Link>
             ))
           )}

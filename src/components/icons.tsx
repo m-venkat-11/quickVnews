@@ -108,6 +108,8 @@ export function Icon({ name, size = 17, className }: { name: string; size?: numb
       return <svg {...common}><path d="m9 18 6-6-6-6" /></svg>;
     case 'x':
       return <svg {...common}><path d="M18 6 6 18M6 6l12 12" /></svg>;
+    case 'menu':
+      return <svg {...common}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
     default:
       return <svg {...common}><circle cx="12" cy="12" r="8" /></svg>;
   }
