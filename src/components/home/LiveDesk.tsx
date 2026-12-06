@@ -1,15 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import type { Article, Priority } from '@/lib/types';
-import { CATEGORY_BY_SLUG } from '@/lib/config';
-import { relTime } from '@/lib/utils/time';
-import { cleanNewsText } from '@/lib/utils/text';
 import { Icon } from '@/components/icons';
-import { BookmarkButton } from '@/components/article/BookmarkButton';
 import { ArticleCard } from '@/components/article/ArticleCard';
-import { articleHref, useReader } from '@/components/article/ReaderContext';
 import { BriefShorts } from '@/components/home/BriefShorts';
 import { useFeedStatus, type SyncMetaUpdate } from '@/components/shell/FeedStatus';
 
@@ -19,16 +13,16 @@ interface StreamArticle extends Article {
 }
 
 const DOMAIN_TABS = [
-  { key: 'all', label: 'All Intelligence', categories: [] as string[] },
+  { key: 'all', label: 'All Stories', categories: [] as string[] },
   { key: 'india', label: 'India', categories: ['india', 'politics'] },
-  { key: 'world', label: 'Geopolitics', categories: ['world'] },
-  { key: 'ap', label: 'AP & Vizag', categories: ['ap', 'vizag'] },
-  { key: 'economy', label: 'Economy & RBI', categories: ['economy'] },
-  { key: 'tech', label: 'AI & Science', categories: ['ai', 'science'] },
+  { key: 'world', label: 'World', categories: ['world'] },
+  { key: 'economy', label: 'Economy', categories: ['economy'] },
+  { key: 'tech', label: 'AI & Tech', categories: ['ai', 'science'] },
   { key: 'defence', label: 'Defence', categories: ['defence'] },
+  { key: 'ap', label: 'AP & Vizag', categories: ['ap', 'vizag'] },
   { key: 'environment', label: 'Climate', categories: ['environment'] },
-  { key: 'policy', label: 'Schemes & Policy', categories: ['government'] },
-  { key: 'jobs', label: 'Exams & Jobs', categories: ['jobs', 'upsc'] },
+  { key: 'policy', label: 'Policy', categories: ['government'] },
+  { key: 'jobs', label: 'Exams', categories: ['jobs', 'upsc'] },
 ];
 
 const WINDOWS = [
@@ -39,33 +33,43 @@ const WINDOWS = [
 ];
 
 export function LiveDesk({
-  initialTop,
   initialItems,
   initialTotal,
   bookmarkedIds,
   readIds,
   focusLabel,
+  dateLabel,
 }: {
-  initialTop: Article[];
   initialItems: Article[];
   initialTotal: number;
   bookmarkedIds: string[];
   readIds: string[];
   focusLabel: string;
+  dateLabel: string;
 }) {
   const status = useFeedStatus();
-  const { openArticle } = useReader();
-  const [viewMode, setViewMode] = useState<'grid' | 'briefs'>('grid');
+  const [viewMode, setViewMode] = useState<'shorts' | 'scroll'>('shorts');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [tab, setTab] = useState('all');
   const [hours, setHours] = useState<number>(0);
   const [priority, setPriority] = useState<Priority | ''>('');
   const [sort, setSort] = useState<'ranked' | 'latest'>('latest');
   const [personalized, setPersonalized] = useState(true);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(24);
   const [loading, setLoading] = useState(false);
 
   const bmSet = useRef(new Set(bookmarkedIds));
   const rdSet = useRef(new Set(readIds));
+
+  useEffect(() => {
+    const saved = localStorage.getItem('meridian-view-mode');
+    if (saved === 'scroll' || saved === 'shorts') setViewMode(saved);
+  }, []);
+
+  const switchMode = (next: 'shorts' | 'scroll') => {
+    setViewMode(next);
+    localStorage.setItem('meridian-view-mode', next);
+  };
 
   const enrich = (arr: Article[]): StreamArticle[] =>
     arr.map((a) => ({
@@ -74,7 +78,6 @@ export function LiveDesk({
       isRead: rdSet.current.has(a.id),
     }));
 
-  const [topItems, setTopItems] = useState<StreamArticle[]>(() => enrich(initialTop));
   const [items, setItems] = useState<StreamArticle[]>(() => enrich(initialItems));
   const [total, setTotal] = useState(initialTotal);
 
@@ -98,24 +101,17 @@ export function LiveDesk({
         params.set('sort', opts.sortMode);
         params.set('personalize', opts.pers ? '1' : '0');
         params.set('pageSize', String(opts.size));
-        if (opts.forceRefresh) {
-          params.set('refresh', '1');
-          params.set('includeTop', '1');
-        }
+        if (opts.forceRefresh) params.set('refresh', '1');
 
         const res = await fetch(`/api/articles?${params.toString()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const data = (await res.json()) as {
           items: StreamArticle[];
           total: number;
-          top?: StreamArticle[];
           syncInfo?: SyncMetaUpdate;
         };
         setItems(data.items);
         setTotal(data.total);
-        if (data.top && data.top.length > 0) {
-          setTopItems(data.top);
-        }
         if (opts.forceRefresh && data.syncInfo) {
           status.applySyncMeta(data.syncInfo);
         }
@@ -126,7 +122,7 @@ export function LiveDesk({
     [status]
   );
 
-  // When user clicks Sync or background poll detects update, atomically refresh Lead + Wire + Stream
+  // When user triggers Sync or auto-poll updates, refresh active stream cleanly
   const lastNonceRef = useRef(status.syncNonce);
   useEffect(() => {
     if (status.syncNonce > lastNonceRef.current) {
@@ -168,293 +164,177 @@ export function LiveDesk({
     void fetchDesk({ tabKey: t, winHours: h, prio: p, sortMode: sm, pers: pr, size: s });
   };
 
-  const lead = topItems[0] ?? null;
-  const wire = topItems.slice(1, 5);
-  const leadHref = lead ? articleHref(lead) : '/';
-  const leadTitle = lead ? cleanNewsText(lead.title.replace(/^Sample briefing\s*[—-]\s*/i, '')) : '';
-  const leadSummary = lead ? cleanNewsText(lead.quick_summary || lead.summary || '') : '';
-  const leadBullets = lead
-    ? lead.key_facts
-        .map((f) => cleanNewsText(f))
-        .filter((f) => f.length > 12 && !leadSummary.toLowerCase().includes(f.toLowerCase().slice(0, 28)))
-        .slice(0, 2)
-    : [];
+  const activeFilterCount = (hours > 0 ? 1 : 0) + (priority ? 1 : 0) + (sort !== 'latest' ? 1 : 0) + (!personalized ? 1 : 0);
 
   return (
-    <>
-      {/* ---------------- LEAD BRIEFING BENTO ---------------- */}
-      {lead ? (
-        <section aria-label="Lead intelligence briefing" className="bento-lead">
-          <article
-            className="lead-card card-interactive"
-            onClick={(e) => {
-              const target = e.target as HTMLElement | null;
-              if (target?.closest('a, button')) return;
-              openArticle(lead, topItems, 0);
-            }}
-          >
-            <div>
-              <div className="card-top">
-                <span className={`badge ${lead.priority.toLowerCase()}`}>{lead.priority}</span>
-                <span className="tag">{CATEGORY_BY_SLUG[lead.category]?.short ?? lead.category}</span>
-                {lead.gs_paper && <span className="badge gs">{lead.gs_paper}</span>}
-                <span className="mono tiny muted" style={{ marginLeft: 'auto' }}>
-                  {relTime(lead.published_at)}
-                </span>
-                <BookmarkButton
-                  itemId={lead.id}
-                  initial={Boolean(lead.isBookmarked)}
-                  onToggle={(next) => {
-                    if (next) bmSet.current.add(lead.id);
-                    else bmSet.current.delete(lead.id);
-                  }}
-                />
-              </div>
-              <h2>
-                <Link
-                  href={leadHref}
-                  onClick={(e) => {
-                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                      e.preventDefault();
-                      openArticle(lead, topItems, 0);
-                    }
-                  }}
-                >
-                  {leadTitle}
-                </Link>
-              </h2>
-              {leadSummary && <p className="lead-dek">{leadSummary}</p>}
-              {leadBullets.length > 0 && (
-                <ul className="lead-bullets">
-                  {leadBullets.map((b, i) => (
-                    <li key={i}>{b}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
+    <div className="desk-clean">
+      {/* ---------------- SLIM HEADER + VIEW SWITCH ---------------- */}
+      <div className="desk-toprow">
+        <div>
+          <span className="desk-date-kicker">{dateLabel} · {total} stories</span>
+          <h1 className="desk-clean-title">Today’s Briefings</h1>
+        </div>
 
-            {lead.why_it_matters && cleanNewsText(lead.why_it_matters) && (
-              <div className="lead-brief-box">
-                <strong>IMPACT</strong>
-                <span>{cleanNewsText(lead.why_it_matters)}</span>
-              </div>
-            )}
-
-            <div className="card-meta" style={{ paddingTop: 10 }}>
-              <a className="src" href={lead.source_url} target="_blank" rel="noopener noreferrer">
-                {lead.source_name.replace(/ \(sample\)$/, '')}
-              </a>
-              {lead.region && lead.region !== 'India' && (
-                <>
-                  <span className="dotsep">·</span>
-                  <span>{lead.region}</span>
-                </>
-              )}
-              <span className="card-read-cue">
-                Tap to read <Icon name="chevron-right" size={12} />
-              </span>
-            </div>
-          </article>
-
-          <div className="wire-stack">
-            <div className="wire-head">
-              <span>Top Headlines</span>
-              <Link href="/brief" style={{ color: 'var(--accent)', textTransform: 'none', letterSpacing: 0 }}>
-                Daily brief →
-              </Link>
-            </div>
-            {wire.map((a, idx) => {
-              const wHref = articleHref(a);
-              return (
-                <Link
-                  key={a.id}
-                  href={wHref}
-                  className="wire-item"
-                  onClick={(e) => {
-                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                      e.preventDefault();
-                      openArticle(a, topItems, idx + 1);
-                    }
-                  }}
-                >
-                  <span className="wire-num">{String(idx + 1).padStart(2, '0')}</span>
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <div className="flex items-center gap-2">
-                        <span className={`badge ${a.priority.toLowerCase()}`}>{a.priority}</span>
-                        <span className="tag">{CATEGORY_BY_SLUG[a.category]?.short ?? a.category}</span>
-                      </div>
-                      <span className="mono tiny muted">{relTime(a.published_at)}</span>
-                    </div>
-                    <div className="wire-item-title">{cleanNewsText(a.title.replace(/^Sample briefing\s*[—-]\s*/i, ''))}</div>
-                    <span className="small muted">{a.source_name.replace(/ \(sample\)$/, '')}</span>
-                  </div>
-                </Link>
-              );
-            })}
+        <div className="desk-toprow-actions">
+          <div className="mode-pill" role="tablist" aria-label="Reading mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'shorts'}
+              className={viewMode === 'shorts' ? 'active' : ''}
+              onClick={() => switchMode('shorts')}
+            >
+              <Icon name="layers" size={14} />
+              <span>Swipe</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'scroll'}
+              className={viewMode === 'scroll' ? 'active' : ''}
+              onClick={() => switchMode('scroll')}
+            >
+              <Icon name="doc" size={14} />
+              <span>Scroll</span>
+            </button>
           </div>
-        </section>
-      ) : (
-        <div className="empty">
-          <h3>Syncing Initial Intelligence</h3>
-          <p>Click Sync in the top bar to fetch live RSS and official dispatches.</p>
+
+          <button
+            type="button"
+            className={`chip${filtersOpen || activeFilterCount > 0 ? ' active' : ''}`}
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-expanded={filtersOpen}
+          >
+            <Icon name="settings" size={13} />
+            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ---------------- CLEAN SINGLE-ROW TOPIC TABS ---------------- */}
+      <nav className="topic-strip" aria-label="Topics">
+        {DOMAIN_TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className={`topic-pill${tab === t.key ? ' active' : ''}`}
+            onClick={() => applyFilter({ tabKey: t.key, size: 24 })}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* ---------------- COLLAPSIBLE FILTERS DRAWER ---------------- */}
+      {filtersOpen && (
+        <div className="filter-drawer">
+          <div className="chips">
+            {(['latest', 'ranked'] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`chip${sort === s ? ' active' : ''}`}
+                onClick={() => applyFilter({ sortMode: s })}
+              >
+                {s === 'latest' ? 'Latest First' : 'Top Priority'}
+              </button>
+            ))}
+            <span className="filter-sep" />
+            {WINDOWS.map((w) => (
+              <button
+                key={w.key}
+                type="button"
+                className={`chip${hours === w.hours ? ' active' : ''}`}
+                onClick={() => applyFilter({ winHours: w.hours })}
+              >
+                {w.label}
+              </button>
+            ))}
+            <span className="filter-sep" />
+            {(['', 'CRITICAL', 'HIGH'] as const).map((p) => (
+              <button
+                key={p || 'any'}
+                type="button"
+                className={`chip${priority === p ? ' active' : ''}`}
+                onClick={() => applyFilter({ prio: p })}
+              >
+                {p || 'All Priority'}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={`chip${personalized ? ' active' : ''}`}
+            onClick={() => applyFilter({ pers: !personalized })}
+          >
+            <Icon name="upsc" size={12} />
+            <span>{personalized ? focusLabel : 'Global Focus'}</span>
+          </button>
         </div>
       )}
 
-      {/* ---------------- INTERACTIVE INTELLIGENCE STREAM ---------------- */}
-      <section aria-labelledby="stream-h">
-        <div className="section-head">
-          <h2 id="stream-h">
-            <span className="sh-glyph"><Icon name="layers" size={17} /></span>
-            <span>Live Intelligence Stream</span>
-          </h2>
-          <div className="flex items-center gap-2">
-            <div className="view-switch" role="tablist" aria-label="Reading mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'grid'}
-                className={viewMode === 'grid' ? 'active' : ''}
-                onClick={() => setViewMode('grid')}
-              >
-                Feed
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'briefs'}
-                className={viewMode === 'briefs' ? 'active' : ''}
-                onClick={() => setViewMode('briefs')}
-              >
-                Briefs
-              </button>
-            </div>
-            <span className="sh-link mono">{total}</span>
-          </div>
+      {/* ---------------- PRIMARY READING STAGE ---------------- */}
+      {loading ? (
+        <div className="shorts-deck">
+          <div className="skeleton" style={{ height: 420, borderRadius: 18 }} />
         </div>
-
-        <div className="stream-bar">
-          <div className="stream-tabs" role="tablist" aria-label="Domain filter">
-            {DOMAIN_TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.key}
-                className={`chip${tab === t.key ? ' active' : ''}`}
-                onClick={() => applyFilter({ tabKey: t.key, size: 10 })}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="stream-controls">
-            <div className="chips">
-              {(['latest', 'ranked'] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`chip${sort === s ? ' active' : ''}`}
-                  onClick={() => applyFilter({ sortMode: s })}
-                  title={s === 'latest' ? 'Strict chronological newest first' : 'Importance + recency weighted'}
-                >
-                  {s === 'latest' ? 'Latest First' : 'Top Priority'}
-                </button>
-              ))}
-              <span style={{ width: 1, height: 22, background: 'var(--line-soft)', margin: '4px 4px' }} />
-              {WINDOWS.map((w) => (
-                <button
-                  key={w.key}
-                  type="button"
-                  className={`chip${hours === w.hours ? ' active' : ''}`}
-                  onClick={() => applyFilter({ winHours: w.hours })}
-                >
-                  {w.label}
-                </button>
-              ))}
-              <span style={{ width: 1, height: 22, background: 'var(--line-soft)', margin: '4px 4px' }} />
-              {(['', 'CRITICAL', 'HIGH'] as const).map((p) => (
-                <button
-                  key={p || 'any'}
-                  type="button"
-                  className={`chip${priority === p ? ' active' : ''}`}
-                  onClick={() => applyFilter({ prio: p })}
-                >
-                  {p || 'All Priority'}
-                </button>
-              ))}
-            </div>
-
+      ) : items.length === 0 ? (
+        <div className="empty">
+          <h3>No dispatches match these filters</h3>
+          <p>Reset filters or tap Sync to fetch the latest live news wires.</p>
+          <div className="flex gap-2 mt-2">
             <button
               type="button"
-              className={`chip${personalized ? ' active' : ''}`}
-              onClick={() => applyFilter({ pers: !personalized })}
-              title="Boost stories matching your exam, location, and topic preferences"
+              className="btn ghost"
+              onClick={() => applyFilter({ tabKey: 'all', winHours: 0, prio: '', sortMode: 'latest' })}
             >
-              <Icon name="upsc" size={12} />
-              <span>{personalized ? `Focus: ${focusLabel}` : 'Focus: Global'}</span>
+              Reset Filters
+            </button>
+            <button type="button" className="btn primary" onClick={() => void status.triggerSync()}>
+              Sync Feeds
             </button>
           </div>
         </div>
+      ) : viewMode === 'shorts' ? (
+        <BriefShorts
+          articles={items}
+          savedIds={bmSet.current}
+          hasMore={items.length < total}
+          onNeedMore={() => applyFilter({ size: Math.min(60, pageSize + 16) })}
+        />
+      ) : (
+        <div className="scroll-feed-col">
+          {items.map((a, idx) => (
+            <div
+              key={a.id}
+              className="scroll-card-enter"
+              style={{ animationDelay: `${Math.min(idx, 6) * 35}ms` }}
+            >
+              <ArticleCard
+                article={a}
+                isRead={Boolean(a.isRead)}
+                isBookmarked={Boolean(a.isBookmarked)}
+                queue={items}
+                index={idx}
+              />
+            </div>
+          ))}
 
-        {loading ? (
-          <div className="grid-cards cols-2 mt-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="skeleton" style={{ height: 175, borderRadius: 14 }} />
-            ))}
-          </div>
-        ) : items.length === 0 ? (
-          <div className="empty mt-3">
-            <h3>No dispatches match these filters</h3>
-            <p>Try expanding the time window or clearing the priority filter, or trigger a live sync.</p>
-            <div className="flex gap-2 mt-2">
+          {items.length < total && (
+            <div className="flex justify-between items-center pt-2">
+              <span className="small muted">Showing {items.length} of {total} stories</span>
               <button
                 type="button"
                 className="btn ghost"
-                onClick={() => applyFilter({ tabKey: 'all', winHours: 0, prio: '', sortMode: 'latest' })}
+                onClick={() => applyFilter({ size: Math.min(60, pageSize + 16) })}
               >
-                Reset Filters
-              </button>
-              <button type="button" className="btn primary" onClick={() => void status.triggerSync()}>
-                Sync Live Feeds
+                Load more stories
               </button>
             </div>
-          </div>
-        ) : viewMode === 'briefs' ? (
-          <div className="mt-3">
-            <BriefShorts articles={items} savedIds={bmSet.current} />
-          </div>
-        ) : (
-          <>
-            <div className="grid-cards cols-2 mt-3">
-              {items.map((a, idx) => (
-                <ArticleCard
-                  key={a.id}
-                  article={a}
-                  isRead={Boolean(a.isRead)}
-                  isBookmarked={Boolean(a.isBookmarked)}
-                  queue={items}
-                  index={idx}
-                />
-              ))}
-            </div>
-
-            {items.length < total && (
-              <div className="flex justify-between items-center mt-3">
-                <span className="small muted">Showing {items.length} of {total} dispatches</span>
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => applyFilter({ size: Math.min(60, pageSize + 10) })}
-                >
-                  Load more dispatches
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </section>
-    </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

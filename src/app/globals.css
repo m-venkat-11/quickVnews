@@ -1342,40 +1342,161 @@ button { font-family: inherit; }
   gap: 4px;
 }
 
-.view-switch {
+/* ---------------- Decluttered Desk Controls & Mode Pill ---------------- */
+
+.desk-clean {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.desk-toprow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+}
+.desk-date-kicker {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 4px;
+}
+.desk-clean-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.desk-toprow-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mode-pill {
   display: inline-flex;
+  align-items: center;
   background: var(--panel-2);
   border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 2px;
-  gap: 2px;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
 }
-.view-switch button {
-  height: 26px;
-  padding: 0 11px;
+.mode-pill button {
+  height: 30px;
+  padding: 0 12px;
   border: none;
   border-radius: 7px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
 }
-.view-switch button.active {
+.mode-pill button:hover { color: var(--text); }
+.mode-pill button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.topic-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.topic-strip::-webkit-scrollbar { display: none; }
+
+.topic-pill {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
   background: var(--panel);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.topic-pill:hover {
+  border-color: var(--line);
+  color: var(--text);
+  background: var(--panel-2);
+}
+.topic-pill.active {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--accent);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  font-weight: 600;
 }
 
-/* ---------------- BriefShorts (Inshorts / DevBytes Deck) ---------------- */
+.filter-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  animation: fadeDown 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fadeDown {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.filter-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--line-soft);
+  margin: 4px 2px;
+}
 
-.shorts-deck {
-  max-width: 720px;
+/* ---------------- Clean Calm Scroll Feed ---------------- */
+
+.scroll-feed-col {
+  max-width: 760px;
+  width: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+}
+.scroll-card-enter {
+  animation: cardReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes cardReveal {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------------- BriefShorts 3D Stacked Swipe Deck ---------------- */
+
+.shorts-deck {
+  max-width: 680px;
+  width: 100%;
+  margin: 4px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 .shorts-progress {
   display: flex;
@@ -1392,37 +1513,118 @@ button { font-family: inherit; }
 }
 .shorts-progress-fill {
   height: 100%;
-  background: var(--accent);
-  transition: width 0.2s ease;
+  background: linear-gradient(90deg, var(--accent), var(--amber));
+  transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.shorts-card {
+
+.shorts-stage {
+  position: relative;
+  padding-bottom: 18px;
+  touch-action: pan-y;
+}
+.shorts-depth-2 {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 0;
+  top: 22px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 20px;
+  opacity: 0.45;
+  pointer-events: none;
+}
+.shorts-depth-1 {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  top: 12px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-top: 3px solid var(--accent);
-  border-radius: 18px;
-  padding: 24px 24px 20px;
+  border-radius: 20px;
+  display: flex;
+  align-items: flex-end;
+  padding: 8px 18px;
+  opacity: 0.78;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+.shorts-depth-1 span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shorts-card {
+  position: relative;
+  z-index: 2;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
   box-shadow: var(--shadow), var(--card-highlight);
+  will-change: transform, opacity;
+}
+.deck-enter-next {
+  animation: deckNextIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.deck-enter-prev {
+  animation: deckPrevIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes deckNextIn {
+  from { opacity: 0.35; transform: translateY(22px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes deckPrevIn {
+  from { opacity: 0.35; transform: translateY(-22px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+.shorts-visual {
+  position: relative;
+  height: 128px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+}
+.shorts-visual-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.4s ease;
+}
+.shorts-visual:hover .shorts-visual-img {
+  transform: scale(1.03);
+}
+.shorts-visual-overlay {
+  position: absolute;
+  inset: 0;
+  padding: 12px 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  background: linear-gradient(180deg, rgba(10, 12, 18, 0.45) 0%, transparent 65%);
+}
+
+.shorts-body {
+  padding: 18px 22px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  cursor: pointer;
 }
-.shorts-card-top {
+.shorts-meta-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.shorts-badges {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 .shorts-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(20px, 2.5vw, 26px);
+  font-size: clamp(20px, 2.5vw, 25px);
   line-height: 1.24;
   letter-spacing: -0.015em;
 }
@@ -1430,7 +1632,7 @@ button { font-family: inherit; }
 .shorts-title a:hover { color: var(--accent); }
 .shorts-summary {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 15px;
   line-height: 1.64;
   color: var(--text-2);
 }
@@ -1441,7 +1643,7 @@ button { font-family: inherit; }
   flex-direction: column;
   gap: 6px;
   color: var(--text-2);
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.5;
 }
 .shorts-lens {
@@ -1460,20 +1662,14 @@ button { font-family: inherit; }
   letter-spacing: 0.12em;
   padding-top: 2px;
 }
-.shorts-source {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--muted);
-}
 .shorts-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding-top: 12px;
+  padding: 12px 20px;
+  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
   border-top: 1px solid var(--line-soft);
 }
 .shorts-actions-left,
@@ -1711,8 +1907,12 @@ button { font-family: inherit; }
     padding-bottom: 2px;
   }
   .stream-controls .chips::-webkit-scrollbar { display: none; }
-  .shorts-card { padding: 18px 16px; border-radius: 16px; }
-  .shorts-nav-bar .muted { display: none; }
+  .shorts-visual { height: 96px; }
+  .shorts-body { padding: 15px 16px 14px; gap: 10px; }
+  .shorts-actions { padding: 10px 14px; }
+  .shorts-card { border-radius: 16px; }
+  .shorts-nav-bar .shorts-hint { display: none; }
+  .desk-clean-title { font-size: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

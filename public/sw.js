@@ -1,5 +1,5 @@
 /* MERIDIAN BRIEF service worker — offline fallback only, never caches live HTML/APIs. */
-const CACHE = 'meridian-v3';
+const CACHE = 'meridian-v4';
 const PRECACHE = ['/offline.html'];
 
 self.addEventListener('install', (event) => {
