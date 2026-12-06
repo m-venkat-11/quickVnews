@@ -5,33 +5,63 @@ import { similarity, normalizeTitle } from '@/lib/utils/text';
 import { istDateKey, istSlotKey } from '@/lib/utils/time';
 
 // ---------------------------------------------------------------------------
-// Articles
+// Articles & Dynamic Ranking
 // ---------------------------------------------------------------------------
+
+export interface PrefsBoost {
+  exam?: string;
+  location?: string;
+  topics?: string[];
+}
 
 export interface ArticleQuery {
   category?: string;
+  categories?: string[];
   priority?: Priority;
-  hours?: number; // recency window
-  q?: string; // search
+  country?: string;
+  hours?: number;
+  q?: string;
   page?: number;
   pageSize?: number;
   includeDemo?: boolean;
   runId?: string;
+  prefs?: PrefsBoost;
 }
 
 interface WhereClause { sql: string; params: (string | number)[] }
+
+export function liveArticleCount(): number {
+  const r = db().prepare('SELECT COUNT(*) AS c FROM articles WHERE is_demo = 0').get() as { c: number };
+  return r.c;
+}
 
 function buildWhere(query: ArticleQuery): WhereClause {
   const clauses: string[] = ['1=1'];
   const params: (string | number)[] = [];
 
-  if (query.category && query.category !== 'all' && query.category !== 'top') {
+  // Hide demo sample rows once real live articles are present
+  if (!query.includeDemo && liveArticleCount() > 0) {
+    clauses.push('is_demo = 0');
+  }
+
+  if (query.categories && query.categories.length > 0) {
+    const clean = query.categories.filter((c) => c && c !== 'all' && c !== 'top');
+    if (clean.length > 0) {
+      clauses.push(`category IN (${clean.map(() => '?').join(',')})`);
+      params.push(...clean);
+    }
+  } else if (query.category && query.category !== 'all' && query.category !== 'top') {
     clauses.push('category = ?');
     params.push(query.category);
   }
+
   if (query.priority) {
     clauses.push('priority = ?');
     params.push(query.priority);
+  }
+  if (query.country) {
+    clauses.push('lower(countries) LIKE ?');
+    params.push(`%"${query.country.toLowerCase()}"%`);
   }
   if (query.hours && query.hours > 0) {
     clauses.push('published_at >= ?');
@@ -48,26 +78,69 @@ function buildWhere(query: ArticleQuery): WhereClause {
     );
     params.push(like, like, like, like, like, like, like, like, like);
   }
-  if (!query.includeDemo) {
-    // Demo rows are shown by default (dev/demo mode); callers may hide them.
-  }
   return { sql: clauses.join(' AND '), params };
+}
+
+const TOPIC_TO_CAT: Record<string, string[]> = {
+  AI: ['ai'],
+  Geopolitics: ['world'],
+  Economy: ['economy'],
+  Science: ['science'],
+  Politics: ['politics', 'india'],
+  Environment: ['environment'],
+  Defence: ['defence'],
+  'Government schemes': ['government'],
+  Jobs: ['jobs'],
+};
+
+function buildOrderExpr(prefs?: PrefsBoost): { sql: string; params: (string | number)[] } {
+  const boostTerms: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (prefs) {
+    if (prefs.location === 'Visakhapatnam') {
+      boostTerms.push(`CASE WHEN category = 'vizag' THEN 10 WHEN category = 'ap' THEN 5 ELSE 0 END`);
+    } else if (prefs.location === 'Andhra Pradesh') {
+      boostTerms.push(`CASE WHEN category IN ('ap','vizag') THEN 8 ELSE 0 END`);
+    }
+
+    if (prefs.exam === 'UPSC') {
+      boostTerms.push(`CASE WHEN gs_paper IN ('GS-I','GS-II','GS-III','GS-IV') OR category = 'upsc' THEN 7 ELSE 0 END`);
+    } else if (prefs.exam === 'APPSC') {
+      boostTerms.push(`CASE WHEN gs_paper = 'APPSC' OR category IN ('ap','vizag') THEN 8 ELSE 0 END`);
+    } else if (prefs.exam === 'SSC' || prefs.exam === 'Banking') {
+      boostTerms.push(`CASE WHEN category IN ('jobs','economy','government') THEN 7 ELSE 0 END`);
+    }
+
+    if (prefs.topics && prefs.topics.length > 0) {
+      const cats = [...new Set(prefs.topics.flatMap((t) => TOPIC_TO_CAT[t] ?? []))];
+      if (cats.length > 0) {
+        boostTerms.push(`CASE WHEN category IN (${cats.map(() => '?').join(',')}) THEN 6 ELSE 0 END`);
+        params.push(...cats);
+      }
+    }
+  }
+
+  const boostSql = boostTerms.length ? ` + (${boostTerms.join(' + ')})` : '';
+  const sql = `(importance${boostSql} - MIN(50, MAX(0, (julianday('now') - julianday(published_at)) * 6.0))) DESC, published_at DESC`;
+  return { sql, params };
 }
 
 export function listArticles(query: ArticleQuery): { items: Article[]; total: number } {
   const d = db();
   const where = buildWhere(query);
-  const pageSize = Math.min(60, Math.max(6, query.pageSize ?? 20));
+  const order = buildOrderExpr(query.prefs);
+  const pageSize = Math.min(60, Math.max(1, query.pageSize ?? 20));
   const page = Math.max(1, query.page ?? 1);
 
   const totalRow = d.prepare(`SELECT COUNT(*) AS c FROM articles WHERE ${where.sql}`).get(...where.params) as { c: number };
   const rows = d
     .prepare(
       `SELECT * FROM articles WHERE ${where.sql}
-       ORDER BY importance DESC, published_at DESC
+       ORDER BY ${order.sql}
        LIMIT ? OFFSET ?`
     )
-    .all(...where.params, pageSize, (page - 1) * pageSize) as Record<string, unknown>[];
+    .all(...where.params, ...order.params, pageSize, (page - 1) * pageSize) as Record<string, unknown>[];
 
   return { items: rows.map(parseArticleRow), total: totalRow.c };
 }
@@ -79,35 +152,38 @@ export function getArticle(id: string): Article | null {
 
 export function relatedArticles(article: Article, limit = 4): Article[] {
   const d = db();
+  const demoFilter = liveArticleCount() > 0 ? 'AND is_demo = 0' : '';
   const same = d
     .prepare(
-      `SELECT * FROM articles WHERE id != ? AND category = ? ORDER BY importance DESC, published_at DESC LIMIT ?`
+      `SELECT * FROM articles WHERE id != ? AND category = ? ${demoFilter}
+       ORDER BY (importance - MIN(45, MAX(0, (julianday('now') - julianday(published_at)) * 6.0))) DESC, published_at DESC
+       LIMIT ?`
     )
     .all(article.id, article.category, limit) as Record<string, unknown>[];
   let items = same.map(parseArticleRow);
   if (items.length < limit) {
     const more = d
-      .prepare(`SELECT * FROM articles WHERE id != ? AND category != ? ORDER BY importance DESC, published_at DESC LIMIT ?`)
+      .prepare(
+        `SELECT * FROM articles WHERE id != ? AND category != ? ${demoFilter}
+         ORDER BY (importance - MIN(45, MAX(0, (julianday('now') - julianday(published_at)) * 6.0))) DESC, published_at DESC
+         LIMIT ?`
+      )
       .all(article.id, article.category, limit - items.length) as Record<string, unknown>[];
     items = items.concat(more.map(parseArticleRow));
   }
   return items;
 }
 
-/** Latest-run articles ordered by importance — the TOP DEVELOPMENTS feed. */
-export function topDevelopments(limit = 8, runId?: string): Article[] {
-  const d = db();
-  const run = runId ?? latestRun()?.id;
-  if (!run) return [];
-  const rows = d
-    .prepare(
-      `SELECT * FROM articles WHERE run_id = ? ORDER BY importance DESC, published_at DESC LIMIT ?`
-    )
-    .all(run, limit) as Record<string, unknown>[];
-  return rows.map(parseArticleRow);
+/** Top ranked recent developments — never returns empty if articles exist. */
+export function topDevelopments(limit = 8, _runId?: string, prefs?: PrefsBoost): Article[] {
+  const recent = listArticles({ hours: 72, pageSize: limit, prefs });
+  if (recent.items.length >= Math.min(4, limit)) return recent.items;
+  return listArticles({ pageSize: limit, prefs }).items;
 }
 
 export function articleCount(): number {
+  const live = liveArticleCount();
+  if (live > 0) return live;
   const r = db().prepare('SELECT COUNT(*) AS c FROM articles').get() as { c: number };
   return r.c;
 }
@@ -136,20 +212,14 @@ export interface SaveOutcome { saved: boolean; duplicateOf?: string; reason?: st
 
 const SIMILARITY_THRESHOLD = 0.52;
 
-/**
- * Saves one processed item. Dedupe:
- *  1) exact URL hash unique index
- *  2) normalized-title similarity against the last 3 days of articles
- * Clustering: duplicates fold into the existing article as an extra source.
- */
 export function saveArticle(input: SaveInput): SaveOutcome {
   const d = db();
   const hash = urlHash(input.url);
+  const deterministicId = input.isDemo ? input.id : `art_${hash.slice(0, 20)}`;
 
-  const exact = d.prepare('SELECT id FROM articles WHERE url_hash = ?').get(hash) as { id: string } | undefined;
+  const exact = d.prepare('SELECT id FROM articles WHERE url_hash = ? OR id = ?').get(hash, deterministicId) as { id: string } | undefined;
   if (exact) return { saved: false, duplicateOf: exact.id, reason: 'url' };
 
-  // Strip the demo prefix so all sample items don't share misleading common tokens.
   const titleNorm = normalizeTitle(input.title.replace(/^sample briefing\s*[—-]\s*/i, ''));
   const windowStart = new Date(Date.now() - 72 * 3_600_000).toISOString();
   const recent = d
@@ -157,8 +227,7 @@ export function saveArticle(input: SaveInput): SaveOutcome {
     .all(windowStart) as { id: string; title_norm: string; source_name: string; source_url: string }[];
 
   for (const r of recent) {
-    if (similarity(titleNorm, r.title_norm) >= SIMILARITY_THRESHOLD) {
-      // Fold into existing article as an additional source (cluster step).
+    if (titleNorm && r.title_norm && similarity(titleNorm, r.title_norm) >= SIMILARITY_THRESHOLD) {
       const existing = d.prepare('SELECT sources FROM articles WHERE id = ?').get(r.id) as { sources: string } | undefined;
       if (existing) {
         try {
@@ -183,7 +252,7 @@ export function saveArticle(input: SaveInput): SaveOutcome {
       url_hash, title_norm, published_at, fetched_at, run_id
     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).run(
-    input.id, input.title, p.quick_summary, p.summary, p.deep_summary, p.simple_explanation, p.what_happened,
+    deterministicId, input.title, p.quick_summary, p.summary, p.deep_summary, p.simple_explanation, p.what_happened,
     p.background, p.why_it_matters, p.india_angle, JSON.stringify(p.key_facts), p.importance, p.priority,
     p.exam_relevance, p.gs_paper, p.prelims_fact, p.upsc_angle, JSON.stringify(p.static_concepts),
     p.category, p.subcategory, JSON.stringify(p.keywords), JSON.stringify(p.entities), JSON.stringify(p.countries),
@@ -230,6 +299,13 @@ export function latestRun(): UpdateRun | null {
   return row ? getRun(row.id) : null;
 }
 
+export function latestLiveRun(): UpdateRun | null {
+  const row = db()
+    .prepare(`SELECT id FROM update_runs WHERE mode IN ('live','manual') AND status != 'running' ORDER BY started_at DESC LIMIT 1`)
+    .get() as { id: string } | undefined;
+  return row ? getRun(row.id) : null;
+}
+
 export function finishRun(id: string, stats: Omit<UpdateRun, 'id' | 'started_at' | 'finished_at' | 'status' | 'mode' | 'notes'> & { status: UpdateRun['status']; notes?: string | null }): void {
   db().prepare(
     `UPDATE update_runs SET finished_at = ?, status = ?, fetched = ?, duplicates = ?, processed = ?, failed_sources = ?, high_priority = ?, notes = ? WHERE id = ?`
@@ -244,7 +320,9 @@ export function finishRun(id: string, stats: Omit<UpdateRun, 'id' | 'started_at'
 // ---------------------------------------------------------------------------
 
 export function getBriefing(date = istDateKey()): DailyBriefing | null {
-  const row = db().prepare('SELECT * FROM daily_briefings WHERE date = ?').get(date) as Record<string, unknown> | undefined;
+  const d = db();
+  const row = (d.prepare('SELECT * FROM daily_briefings WHERE date = ?').get(date) ??
+    d.prepare('SELECT * FROM daily_briefings ORDER BY date DESC LIMIT 1').get()) as Record<string, unknown> | undefined;
   if (!row) return null;
   try {
     return {
@@ -275,7 +353,11 @@ export function saveBriefing(b: DailyBriefing): void {
 
 export function factsForDate(date = istDateKey()): { fact: FactCapsule | null; fun: FactCapsule | null; learning: FactCapsule[]; tool: FactCapsule | null } {
   const d = db();
-  const rows = d.prepare('SELECT * FROM facts WHERE date = ?').all(date) as Record<string, unknown>[];
+  let rows = d.prepare('SELECT * FROM facts WHERE date = ?').all(date) as Record<string, unknown>[];
+  if (rows.length === 0 && date === istDateKey()) {
+    rotateDailyContent();
+    rows = d.prepare('SELECT * FROM facts WHERE date = ?').all(date) as Record<string, unknown>[];
+  }
   const parse = (r: Record<string, unknown>): FactCapsule => ({
     id: String(r.id), kind: r.kind as FactCapsule['kind'], category: (r.category as string) ?? null,
     title: String(r.title), body: (r.body as string) ?? null, why_it_matters: (r.why_it_matters as string) ?? null,
@@ -298,14 +380,12 @@ function safeMeta(v: unknown): Record<string, string | null> {
   } catch { return {}; }
 }
 
-/** Rotates pool content onto today's date if not yet assigned. */
 export function rotateDailyContent(): void {
   const d = db();
   const today = istDateKey();
   const existing = d.prepare('SELECT COUNT(*) AS c FROM facts WHERE date = ?').get(today) as { c: number };
   if (existing.c > 0) return;
 
-  // Rotate fact: index by day-of-epoch
   const dayIndex = Math.floor(Date.now() / 86_400_000);
   const pickKinds = (kind: string, n: number): string[] => {
     const rows = d.prepare(`SELECT id FROM facts WHERE kind = ? AND (date IS NULL OR date != ?) ORDER BY id`).all(kind, today) as { id: string }[];
@@ -324,7 +404,6 @@ export function rotateDailyContent(): void {
   assign(pickKinds('tool', 1), today);
   assign(pickKinds('learning', 4), today);
 
-  // Free older assignments so the pool keeps rotating
   d.prepare(`UPDATE facts SET date = NULL WHERE date IS NOT NULL AND date < ?`).run(
     new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)
   );
@@ -343,12 +422,19 @@ export function allFacts(kind?: string): FactCapsule[] {
 }
 
 // ---------------------------------------------------------------------------
-// Bookmarks + prefs (anonymous session via cookie)
+// Bookmarks + prefs
 // ---------------------------------------------------------------------------
 
 export function getBookmarks(userId: string): { item_type: string; item_id: string; created_at: string }[] {
   return db().prepare('SELECT item_type, item_id, created_at FROM bookmarks WHERE user_id = ? ORDER BY created_at DESC')
     .all(userId) as { item_type: string; item_id: string; created_at: string }[];
+}
+
+export function getBookmarkedIdSet(userId: string, itemType = 'article'): Set<string> {
+  const rows = db()
+    .prepare('SELECT item_id FROM bookmarks WHERE user_id = ? AND item_type = ?')
+    .all(userId, itemType) as { item_id: string }[];
+  return new Set(rows.map((r) => r.item_id));
 }
 
 export function toggleBookmark(userId: string, itemType: string, itemId: string): { bookmarked: boolean } {
@@ -376,14 +462,17 @@ export function bookmarkedArticles(userId: string): Article[] {
   return rows.map(parseArticleRow);
 }
 
-export function getPrefs(userId: string): { exam: string; location: string; topics: string[]; explain_level: string } {
+export function getPrefs(userId: string): { exam: string; location: string; topics: string[]; explain_level: string; theme: string } {
   const row = db().prepare('SELECT * FROM user_prefs WHERE user_id = ?').get(userId) as Record<string, unknown> | undefined;
-  if (!row) return { exam: 'All', location: 'India', topics: [], explain_level: 'standard' };
+  if (!row) return { exam: 'All', location: 'India', topics: [], explain_level: 'standard', theme: 'dark' };
   let topics: string[] = [];
   try { topics = JSON.parse(String(row.topics)); } catch { /* default */ }
   return {
-    exam: String(row.exam), location: String(row.location), topics,
+    exam: String(row.exam),
+    location: String(row.location),
+    topics,
     explain_level: String(row.explain_level),
+    theme: String(row.theme || 'dark'),
   };
 }
 
@@ -397,7 +486,7 @@ export function setPrefs(userId: string, prefs: Partial<{ exam: string; location
   ).run(
     userId, prefs.exam ?? current.exam, prefs.location ?? current.location,
     JSON.stringify(prefs.topics ?? current.topics), prefs.explain_level ?? current.explain_level,
-    prefs.theme ?? 'dark'
+    prefs.theme ?? current.theme ?? 'dark'
   );
 }
 
@@ -407,10 +496,23 @@ export function setPrefs(userId: string, prefs: Partial<{ exam: string; location
 
 export function syncSources(catalog: { name: string; url: string; kind: string; tier: number; categories: string[] }[]): void {
   const d = db();
+  const activeNames = new Set(catalog.map((s) => s.name));
+  const existing = d.prepare('SELECT name FROM sources').all() as { name: string }[];
+  for (const row of existing) {
+    if (!activeNames.has(row.name)) {
+      d.prepare('DELETE FROM sources WHERE name = ?').run(row.name);
+    }
+  }
   for (const s of catalog) {
     d.prepare(
       `INSERT INTO sources (name, url, kind, tier, categories) VALUES (?,?,?,?,?)
-       ON CONFLICT(name) DO UPDATE SET url=excluded.url, tier=excluded.tier, categories=excluded.categories`
+       ON CONFLICT(name) DO UPDATE SET
+         url=excluded.url,
+         kind=excluded.kind,
+         tier=excluded.tier,
+         categories=excluded.categories,
+         enabled=CASE WHEN sources.url != excluded.url THEN 1 ELSE sources.enabled END,
+         fail_count=CASE WHEN sources.url != excluded.url THEN 0 ELSE sources.fail_count END`
     ).run(s.name, s.url, s.kind, s.tier, JSON.stringify(s.categories));
   }
 }
@@ -418,11 +520,11 @@ export function syncSources(catalog: { name: string; url: string; kind: string; 
 export function recordSourceFetch(name: string, ok: boolean, status: string): void {
   const d = db();
   if (ok) {
-    d.prepare(`UPDATE sources SET last_status = ?, last_fetched_at = ?, fail_count = 0 WHERE name = ?`)
+    d.prepare(`UPDATE sources SET last_status = ?, last_fetched_at = ?, fail_count = 0, enabled = 1 WHERE name = ?`)
       .run(status, new Date().toISOString(), name);
   } else {
     d.prepare(`UPDATE sources SET last_status = ?, fail_count = fail_count + 1,
-      enabled = CASE WHEN fail_count + 1 >= 5 THEN 0 ELSE enabled END WHERE name = ?`)
+      enabled = CASE WHEN fail_count + 1 >= 6 THEN 0 ELSE enabled END WHERE name = ?`)
       .run(status, name);
   }
 }
@@ -438,19 +540,26 @@ export function sourceStats(): { total: number; enabled: number; failing: number
 // FTS5 full-text search
 // ---------------------------------------------------------------------------
 
-export function searchArticlesFTS(query: string, hours?: number, limit = 30): { items: Article[]; total: number } {
+export function searchArticlesFTS(query: string, hours?: number, limit = 36): { items: Article[]; total: number } {
   const d = db();
-  // Sanitize FTS5 query: escape special chars and add * for prefix matching
-  const terms = query.trim().split(/\s+/).filter(Boolean).map(t =>
-    `"${t.replace(/"/g, '""')}"`
-  ).join(' ');
+  const rawTokens = query.trim().split(/\s+/).filter(Boolean);
+  if (!rawTokens.length) return { items: [], total: 0 };
+
+  // Safe FTS5 prefix tokens: "word"*
+  const terms = rawTokens
+    .map((t) => t.replace(/[^a-zA-Z0-9_-]/g, ''))
+    .filter(Boolean)
+    .map((t) => `"${t}"*`)
+    .join(' ');
 
   if (!terms) return { items: [], total: 0 };
+
+  const hideDemo = liveArticleCount() > 0 ? 'AND a.is_demo = 0' : '';
 
   try {
     let sql = `SELECT a.* FROM articles_fts f
       JOIN articles a ON a.rowid = f.rowid
-      WHERE articles_fts MATCH ?`;
+      WHERE articles_fts MATCH ? ${hideDemo}`;
     const params: (string | number)[] = [terms];
 
     if (hours && hours > 0) {
@@ -458,16 +567,15 @@ export function searchArticlesFTS(query: string, hours?: number, limit = 30): { 
       params.push(new Date(Date.now() - hours * 3_600_000).toISOString());
     }
 
-    sql += ` ORDER BY bm25(articles_fts) LIMIT ?`;
+    sql += ` ORDER BY bm25(articles_fts), a.published_at DESC LIMIT ?`;
     params.push(limit);
 
     const rows = d.prepare(sql).all(...params) as Record<string, unknown>[];
     const items = rows.map(parseArticleRow);
 
-    // Count
     let countSql = `SELECT COUNT(*) AS c FROM articles_fts f
       JOIN articles a ON a.rowid = f.rowid
-      WHERE articles_fts MATCH ?`;
+      WHERE articles_fts MATCH ? ${hideDemo}`;
     const countParams: (string | number)[] = [terms];
     if (hours && hours > 0) {
       countSql += ` AND a.published_at >= ?`;
@@ -477,18 +585,16 @@ export function searchArticlesFTS(query: string, hours?: number, limit = 30): { 
 
     return { items, total };
   } catch {
-    // FTS table might not be populated yet — fall back to LIKE
     return listArticles({ q: query, hours, pageSize: limit });
   }
 }
 
-/** Rebuild the FTS index from scratch (run after DB migration). */
 export function rebuildFTSIndex(): void {
   const d = db();
   try {
     d.exec(`INSERT INTO articles_fts(articles_fts) VALUES('rebuild')`);
   } catch {
-    // FTS table may not exist yet
+    // Ignore
   }
 }
 
@@ -509,7 +615,7 @@ export function markRead(userId: string, articleId: string, timeSpentMs = 0): vo
 export function getReadIds(userId: string): Set<string> {
   const rows = db().prepare('SELECT article_id FROM read_history WHERE user_id = ?')
     .all(userId) as { article_id: string }[];
-  return new Set(rows.map(r => r.article_id));
+  return new Set(rows.map((r) => r.article_id));
 }
 
 export function isRead(userId: string, articleId: string): boolean {
@@ -534,13 +640,11 @@ export function readingStats(userId: string): {
      WHERE r.user_id = ? GROUP BY a.category ORDER BY count DESC LIMIT 6`
   ).all(userId) as { category: string; count: number }[];
 
-  // Calculate streak: consecutive days with at least one read
   const days = d.prepare(
     `SELECT DISTINCT date(read_at) AS d FROM read_history WHERE user_id = ? ORDER BY d DESC LIMIT 60`
   ).all(userId) as { d: string }[];
 
   let streak = 0;
-  const today = new Date().toISOString().slice(0, 10);
   for (let i = 0; i < days.length; i++) {
     const expected = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
     if (days[i]?.d === expected) streak++;
@@ -566,7 +670,13 @@ export interface ReviewItem {
   last_quality: number | null;
 }
 
-/** Get items due for review today or earlier. */
+export function isInReview(userId: string, itemType: string, itemId: string): boolean {
+  return Boolean(
+    db().prepare('SELECT 1 FROM review_schedule WHERE user_id = ? AND item_type = ? AND item_id = ?')
+      .get(userId, itemType, itemId)
+  );
+}
+
 export function getDueReviews(userId: string, limit = 20): ReviewItem[] {
   const today = new Date().toISOString().slice(0, 10);
   return db().prepare(
@@ -574,14 +684,12 @@ export function getDueReviews(userId: string, limit = 20): ReviewItem[] {
   ).all(userId, today, limit) as unknown as ReviewItem[];
 }
 
-/** Get all review items for a user. */
 export function getAllReviews(userId: string): ReviewItem[] {
   return db().prepare(
     `SELECT * FROM review_schedule WHERE user_id = ? ORDER BY next_review ASC`
   ).all(userId) as unknown as ReviewItem[];
 }
 
-/** Add an item to the spaced-repetition schedule. */
 export function addToReview(userId: string, itemType: string, itemId: string): void {
   const today = new Date().toISOString().slice(0, 10);
   db().prepare(
@@ -591,17 +699,12 @@ export function addToReview(userId: string, itemType: string, itemId: string): v
   ).run(userId, itemType, itemId, today);
 }
 
-/** Remove an item from review schedule. */
 export function removeFromReview(userId: string, itemType: string, itemId: string): void {
   db().prepare(
     `DELETE FROM review_schedule WHERE user_id = ? AND item_type = ? AND item_id = ?`
   ).run(userId, itemType, itemId);
 }
 
-/**
- * SM-2 algorithm: process a review rating (0-5).
- * 0-2 = failed (reset), 3 = hard, 4 = good, 5 = easy
- */
 export function processReview(userId: string, itemType: string, itemId: string, quality: number): void {
   const d = db();
   const row = d.prepare(
@@ -616,24 +719,17 @@ export function processReview(userId: string, itemType: string, itemId: string, 
   let { ease_factor: ef, interval_days: interval, repetitions: reps } = row;
 
   if (quality < 3) {
-    // Failed: reset
     reps = 0;
     interval = 1;
   } else {
-    // Passed
     reps += 1;
-    if (reps === 1) {
-      interval = 1;
-    } else if (reps === 2) {
-      interval = 3;
-    } else {
-      interval = Math.round(interval * ef);
-    }
+    if (reps === 1) interval = 1;
+    else if (reps === 2) interval = 3;
+    else interval = Math.round(interval * ef);
   }
 
-  // Update ease factor (SM-2 formula)
   ef = ef + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02));
-  ef = Math.max(1.3, ef); // minimum EF
+  ef = Math.max(1.3, ef);
 
   const nextReview = new Date(Date.now() + interval * 86_400_000).toISOString().slice(0, 10);
 
@@ -645,7 +741,6 @@ export function processReview(userId: string, itemType: string, itemId: string, 
   ).run(ef, interval, reps, nextReview, quality, userId, itemType, itemId);
 }
 
-/** Review stats for a user. */
 export function reviewStats(userId: string): { total: number; due: number; mastered: number } {
   const d = db();
   const today = new Date().toISOString().slice(0, 10);

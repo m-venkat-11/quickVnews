@@ -1,9 +1,9 @@
 {
-  "name": "prism-current",
-  "version": "1.0.0",
+  "name": "meridian-brief",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "PRISM CURRENT — AI-Powered Personal Current Affairs & Intelligence Dashboard",
+  "description": "MERIDIAN BRIEF — Live Geopolitics, Indian Policy & Exam Intelligence Platform",
   "scripts": {
     "dev": "next dev -p 3210",
     "dev:full": "node scripts/dev-full.mjs",

@@ -1,8 +1,6 @@
 /**
- * dev-full.mjs — Starts both the Next.js dev server and the 6h auto-ingest
- * scheduler as parallel child processes. Works on Windows, macOS, and Linux.
- *
- * Usage: node scripts/dev-full.mjs
+ * dev-full.mjs — Starts the Next.js dev server and the live auto-ingest
+ * background scheduler side-by-side.
  */
 import { spawn } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
@@ -15,7 +13,6 @@ function spawnProcess(label, cmd, args) {
   const proc = spawn(cmd, args, {
     cwd: root,
     stdio: 'pipe',
-    shell: true,
     env: { ...process.env },
   });
 
@@ -39,14 +36,13 @@ function spawnProcess(label, cmd, args) {
 }
 
 console.log('============================================================');
-console.log('  PRISM CURRENT — Full Development Mode');
-console.log('  Next.js dev server + 6h auto-ingest scheduler');
+console.log('  MERIDIAN BRIEF — Full Development Mode');
+console.log('  Next.js server + dynamic live feed scheduler');
 console.log('============================================================\n');
 
-const devServer = spawnProcess('DEV', 'node', ['node_modules/next/dist/bin/next', 'dev', '-p', '3210']);
-const scheduler = spawnProcess('INGEST', 'node', ['scripts/auto-ingest.mjs']);
+const devServer = spawnProcess('APP', 'node', ['node_modules/next/dist/bin/next', 'dev', '-p', '3210']);
+const scheduler = spawnProcess('SYNC', 'node', ['scripts/auto-ingest.mjs']);
 
-// Clean shutdown: kill both on Ctrl+C
 function cleanup() {
   console.log('\n[MAIN] Shutting down...');
   devServer.kill();

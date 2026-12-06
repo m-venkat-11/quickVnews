@@ -1,22 +1,34 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/icons';
 
 export function BookmarkButton({
-  itemId, itemType = 'article', initial = false, size = 'sm',
+  itemId,
+  itemType = 'article',
+  initial = false,
+  size = 'sm',
+  onToggle,
 }: {
   itemId: string;
   itemType?: 'article' | 'fact' | 'learning' | 'tool';
   initial?: boolean;
   size?: 'sm' | 'lg';
+  onToggle?: (next: boolean) => void;
 }) {
+  const router = useRouter();
   const [on, setOn] = useState(initial);
   const [pending, startTransition] = useTransition();
 
+  useEffect(() => {
+    setOn(initial);
+  }, [initial]);
+
   const toggle = () => {
     const next = !on;
-    setOn(next); // optimistic
+    setOn(next);
+    onToggle?.(next);
     startTransition(async () => {
       try {
         const res = await fetch('/api/bookmarks', {
@@ -25,9 +37,14 @@ export function BookmarkButton({
           body: JSON.stringify({ itemId, itemType }),
         });
         const data = (await res.json()) as { bookmarked?: boolean };
-        if (typeof data.bookmarked === 'boolean') setOn(data.bookmarked);
+        if (typeof data.bookmarked === 'boolean') {
+          setOn(data.bookmarked);
+          onToggle?.(data.bookmarked);
+          router.refresh();
+        }
       } catch {
-        setOn(!next); // revert on failure
+        setOn(!next);
+        onToggle?.(!next);
       }
     });
   };

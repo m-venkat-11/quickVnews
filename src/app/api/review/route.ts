@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { getSessionUserId } from '@/lib/session';
 import {
   getDueReviews, getAllReviews, addToReview, removeFromReview,
@@ -49,15 +50,21 @@ export async function POST(req: Request) {
   switch (body.action) {
     case 'add':
       addToReview(userId, itemType, body.itemId);
+      revalidatePath('/revision');
+      revalidatePath('/bookmarks');
       return NextResponse.json({ ok: true, action: 'added' });
 
     case 'remove':
       removeFromReview(userId, itemType, body.itemId);
+      revalidatePath('/revision');
+      revalidatePath('/bookmarks');
       return NextResponse.json({ ok: true, action: 'removed' });
 
     case 'review': {
       const quality = Math.max(0, Math.min(5, body.quality ?? 3));
       processReview(userId, itemType, body.itemId, quality);
+      revalidatePath('/revision');
+      revalidatePath('/bookmarks');
       return NextResponse.json({ ok: true, action: 'reviewed', quality });
     }
 

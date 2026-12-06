@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { Icon } from '@/components/icons';
 
 export interface DeckCard {
   id: string;
@@ -24,7 +25,7 @@ interface RevisionDeckProps {
 }
 
 export function RevisionDeck({ dueCards: initialDueCards, allCards, stats }: RevisionDeckProps) {
-  const [mode, setMode] = useState<'due' | 'all'>(() => initialDueCards.length > 0 ? 'due' : 'all');
+  const [mode, setMode] = useState<'due' | 'all'>(() => (initialDueCards.length > 0 ? 'due' : 'all'));
   const [dueList] = useState<DeckCard[]>(initialDueCards);
   const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set());
   const [pos, setPos] = useState(0);
@@ -32,35 +33,27 @@ export function RevisionDeck({ dueCards: initialDueCards, allCards, stats }: Rev
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Filter out reviewed cards in due mode
-  const activeDueCards = useMemo(() => dueList.filter(c => !reviewedIds.has(c.id)), [dueList, reviewedIds]);
+  const activeDueCards = useMemo(() => dueList.filter((c) => !reviewedIds.has(c.id)), [dueList, reviewedIds]);
 
   const cards = mode === 'due' ? activeDueCards : allCards;
   const card = cards[pos < cards.length ? pos : 0];
 
   const handleNext = useCallback(() => {
     setRevealed(false);
-    if (cards.length > 0) {
-      setPos((p) => (p + 1) % cards.length);
-    }
+    if (cards.length > 0) setPos((p) => (p + 1) % cards.length);
   }, [cards.length]);
 
   const handlePrev = useCallback(() => {
     setRevealed(false);
-    if (cards.length > 0) {
-      setPos((p) => (p - 1 + cards.length) % cards.length);
-    }
+    if (cards.length > 0) setPos((p) => (p - 1 + cards.length) % cards.length);
   }, [cards.length]);
 
   const handleShuffle = () => {
     setRevealed(false);
-    if (cards.length > 1) {
-      setPos(Math.floor(Math.random() * cards.length));
-    }
+    if (cards.length > 1) setPos(Math.floor(Math.random() * cards.length));
   };
 
-  // SM-2 Review submit
-  const submitReview = async (quality: number) => {
+  const submitReview = useCallback(async (quality: number) => {
     if (!card || submitting) return;
     setSubmitting(true);
     try {
@@ -75,35 +68,29 @@ export function RevisionDeck({ dueCards: initialDueCards, allCards, stats }: Rev
         }),
       });
       if (res.ok) {
-        const qualityLabels: Record<number, string> = {
-          1: '🔴 Marked for Review (Tomorrow)',
-          2: '🟠 Rated Hard',
-          4: '🟢 Rated Good',
-          5: '🔵 Mastered / Easy',
+        const labels: Record<number, string> = {
+          1: 'Rescheduled for tomorrow',
+          2: 'Rated Hard — shorter interval',
+          4: 'Rated Good — interval extended',
+          5: 'Mastered — long interval set',
         };
-        setToast(qualityLabels[quality] || 'Review recorded');
+        setToast(labels[quality] || 'Review recorded');
         setTimeout(() => setToast(null), 2500);
-
         setReviewedIds((prev) => new Set(prev).add(card.id));
         setRevealed(false);
-        if (pos >= cards.length - 1) {
-          setPos(0);
-        }
+        if (pos >= cards.length - 1) setPos(0);
       }
     } catch {
-      setToast('⚠️ Could not save review');
+      setToast('Could not save review');
       setTimeout(() => setToast(null), 2000);
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [card, submitting, pos, cards.length]);
 
-  // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
-
       if (e.code === 'Space') {
         e.preventDefault();
         setRevealed((r) => !r);
@@ -112,130 +99,100 @@ export function RevisionDeck({ dueCards: initialDueCards, allCards, stats }: Rev
       } else if (e.key === 'ArrowLeft') {
         handlePrev();
       } else if (revealed && mode === 'due') {
-        if (e.key === '1') submitReview(1);
-        else if (e.key === '2') submitReview(2);
-        else if (e.key === '3') submitReview(4);
-        else if (e.key === '4') submitReview(5);
+        if (e.key === '1') void submitReview(1);
+        else if (e.key === '2') void submitReview(2);
+        else if (e.key === '3') void submitReview(4);
+        else if (e.key === '4') void submitReview(5);
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [revealed, mode, handleNext, handlePrev, card, submitting]);
+  }, [revealed, mode, handleNext, handlePrev, submitReview]);
 
   return (
     <div className="flash-wrap">
-      {/* Review Stats Bar */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-        gap: 12,
-        marginBottom: 20,
-      }}>
-        <div className="panel" style={{ padding: '12px 16px', textAlign: 'center' }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--amber)' }}>
-            {activeDueCards.length}
-          </div>
-          <div className="small muted">Due Today</div>
+      <div className="stat-tiles mb-4" style={{ marginBottom: 18 }}>
+        <div className="stat-tile">
+          <div className="st-label">Due Today</div>
+          <div className="st-value warn">{activeDueCards.length}</div>
         </div>
-        <div className="panel" style={{ padding: '12px 16px', textAlign: 'center' }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent)' }}>
-            {stats.total}
-          </div>
-          <div className="small muted">In Spaced Repetition</div>
+        <div className="stat-tile">
+          <div className="st-label">Scheduled</div>
+          <div className="st-value">{stats.total}</div>
         </div>
-        <div className="panel" style={{ padding: '12px 16px', textAlign: 'center' }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--green)' }}>
-            {stats.mastered}
-          </div>
-          <div className="small muted">Mastered (21d+)</div>
+        <div className="stat-tile">
+          <div className="st-label">Mastered (21d+)</div>
+          <div className="st-value good">{stats.mastered}</div>
         </div>
-        <div className="panel" style={{ padding: '12px 16px', textAlign: 'center' }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-1)' }}>
-            {reviewedIds.size}
-          </div>
-          <div className="small muted">Reviewed in Session</div>
+        <div className="stat-tile">
+          <div className="st-label">Session Done</div>
+          <div className="st-value">{reviewedIds.size}</div>
         </div>
       </div>
 
-      {/* Mode Switch Tabs */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, borderBottom: '1px solid var(--line)', paddingBottom: 10 }}>
+      <div className="flex gap-2 mb-3" style={{ borderBottom: '1px solid var(--line-soft)', paddingBottom: 12, marginBottom: 16 }}>
         <button
           type="button"
-          className={`btn ${mode === 'due' ? 'primary' : 'ghost'}`}
-          style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
+          className={`chip${mode === 'due' ? ' active' : ''}`}
           onClick={() => { setMode('due'); setPos(0); setRevealed(false); }}
         >
-          <span>🎯 Due for Review</span>
-          <span className="badge" style={{ background: mode === 'due' ? 'rgba(255,255,255,0.2)' : 'var(--panel-2)', fontSize: 11 }}>
-            {activeDueCards.length}
-          </span>
+          <span>Due Queue ({activeDueCards.length})</span>
         </button>
         <button
           type="button"
-          className={`btn ${mode === 'all' ? 'primary' : 'ghost'}`}
-          style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
+          className={`chip${mode === 'all' ? ' active' : ''}`}
           onClick={() => { setMode('all'); setPos(0); setRevealed(false); }}
         >
-          <span>📚 Free Practice / All</span>
-          <span className="badge" style={{ background: mode === 'all' ? 'rgba(255,255,255,0.2)' : 'var(--panel-2)', fontSize: 11 }}>
-            {allCards.length}
-          </span>
+          <span>Free Practice ({allCards.length})</span>
         </button>
       </div>
 
-      {/* Toast Feedback */}
       {toast && (
-        <div style={{
-          background: 'var(--panel-2)',
-          border: '1px solid var(--accent)',
-          borderRadius: 8,
-          padding: '8px 14px',
-          marginBottom: 12,
-          fontSize: 13,
-          fontWeight: 600,
-          textAlign: 'center',
-        }}>
+        <div
+          style={{
+            background: 'var(--panel-2)',
+            border: '1px solid var(--accent)',
+            borderRadius: 8,
+            padding: '8px 14px',
+            marginBottom: 14,
+            fontSize: 13,
+            fontWeight: 600,
+            textAlign: 'center',
+            color: 'var(--accent)',
+          }}
+        >
           {toast}
         </div>
       )}
 
-      {/* Empty State when due queue is done */}
       {!card ? (
-        <div className="empty panel" style={{ textAlign: 'center', padding: '40px 20px' }}>
-          <div style={{ fontSize: 48, marginBottom: 12 }}>🎉</div>
-          <h3>{mode === 'due' ? 'All caught up for today!' : 'No flashcards available'}</h3>
-          <p className="muted" style={{ maxWidth: 460, margin: '8px auto 18px' }}>
+        <div className="empty panel">
+          <Icon name="check" size={32} />
+          <h3>{mode === 'due' ? 'Due queue complete' : 'No cards in deck'}</h3>
+          <p>
             {mode === 'due'
-              ? 'You have reviewed all due cards for today. Your retention intervals have been updated using the SM-2 algorithm. You can continue practicing in Free Practice mode or add new articles to your review schedule from any article page.'
-              : 'Add articles to revision or bookmark them to build your study deck.'}
+              ? 'All scheduled items for today are complete. Continue in Free Practice or add more dispatches from article pages.'
+              : 'Bookmark or schedule articles for spaced repetition to build your deck.'}
           </p>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+          <div className="flex gap-2 mt-2">
             {mode === 'due' && (
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => { setMode('all'); setPos(0); }}
-              >
-                Switch to Free Practice ({allCards.length} cards)
+              <button type="button" className="btn primary" onClick={() => { setMode('all'); setPos(0); }}>
+                Open Free Practice ({allCards.length})
               </button>
             )}
-            <Link className="btn ghost" href="/">
-              Explore Feed
-            </Link>
+            <Link className="btn ghost" href="/">Command Desk</Link>
           </div>
         </div>
       ) : (
-        /* Flashcard Container */
         <>
           <div className="flashcard" aria-live="polite">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="flex justify-between items-center">
               <span className="flash-q">
-                {mode === 'due' ? 'SM-2 SPACED REPETITION' : 'QUESTION'}
+                {mode === 'due' ? 'SM-2 SPACED REPETITION' : 'ACTIVE RECALL'}
               </span>
               {card.isDue && card.reps !== undefined && (
-                <span className="tag" style={{ fontSize: 11, background: 'var(--panel-2)' }}>
-                  Interval: {card.interval ?? 0}d · Rep #{card.reps}
+                <span className="tag mono">
+                  Interval {card.interval ?? 0}d · Rep #{card.reps}
                 </span>
               )}
             </div>
@@ -244,88 +201,41 @@ export function RevisionDeck({ dueCards: initialDueCards, allCards, stats }: Rev
 
             {revealed ? (
               <div className="flash-answer">
-                <span style={{ color: 'var(--accent)', fontSize: 11, letterSpacing: '0.16em', fontWeight: 700 }}>
-                  ANSWER
+                <span className="mono" style={{ color: 'var(--accent)', fontSize: 10.5, letterSpacing: '0.14em', fontWeight: 700 }}>
+                  BRIEF ANSWER
                 </span>
-                <div style={{ fontSize: 15, lineHeight: 1.5 }}>{card.answer}</div>
+                <div style={{ fontSize: 15, lineHeight: 1.55 }}>{card.answer}</div>
                 {card.why && (
-                  <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                    <b style={{ color: 'var(--amber)', fontSize: 10, letterSpacing: '0.14em', flex: 'none', paddingTop: 3 }}>
-                      WHY IMPORTANT
-                    </b>
-                    <span style={{ fontSize: 13.5 }}>{card.why}</span>
+                  <div className="card-why" style={{ marginTop: 6, marginBottom: 0 }}>
+                    <span className="cw-label">IMPACT</span>
+                    <span>{card.why}</span>
                   </div>
                 )}
-                <div className="small muted" style={{ marginTop: 8 }}>
-                  Source: {card.source} · <Link href={card.href} className="underline">open full article</Link>
+                <div className="small muted mt-2">
+                  Source: {card.source} · <Link href={card.href} className="underline">Open full dossier</Link>
                 </div>
 
-                {/* SM-2 Rating Buttons in Due Mode */}
                 {mode === 'due' && (
-                  <div style={{ marginTop: 16, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-                    <div className="small muted" style={{ marginBottom: 8, fontWeight: 600 }}>
-                      How well did you recall this? (Keys 1-4)
+                  <div style={{ marginTop: 14, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+                    <div className="small muted mb-2" style={{ fontWeight: 600 }}>
+                      Rate recall (keys 1–4):
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn ghost"
-                        style={{
-                          borderColor: 'rgba(239, 68, 68, 0.4)',
-                          color: '#ef4444',
-                          flexDirection: 'column',
-                          padding: '8px 4px',
-                        }}
-                        onClick={() => submitReview(1)}
-                        disabled={submitting}
-                      >
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>[1] Again</span>
-                        <span style={{ fontSize: 10, opacity: 0.8 }}>1 day</span>
+                      <button type="button" className="btn ghost" style={{ borderColor: 'color-mix(in srgb, var(--red) 45%, transparent)', color: 'var(--red)', flexDirection: 'column', height: 'auto', padding: '8px 6px' }} onClick={() => void submitReview(1)} disabled={submitting}>
+                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>[1] Again</span>
+                        <span className="mono" style={{ fontSize: 10 }}>1d</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn ghost"
-                        style={{
-                          borderColor: 'rgba(245, 158, 11, 0.4)',
-                          color: '#f59e0b',
-                          flexDirection: 'column',
-                          padding: '8px 4px',
-                        }}
-                        onClick={() => submitReview(2)}
-                        disabled={submitting}
-                      >
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>[2] Hard</span>
-                        <span style={{ fontSize: 10, opacity: 0.8 }}>{Math.max(1, Math.round((card.interval || 1) * 1.2))}d</span>
+                      <button type="button" className="btn ghost" style={{ borderColor: 'color-mix(in srgb, var(--amber) 45%, transparent)', color: 'var(--amber)', flexDirection: 'column', height: 'auto', padding: '8px 6px' }} onClick={() => void submitReview(2)} disabled={submitting}>
+                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>[2] Hard</span>
+                        <span className="mono" style={{ fontSize: 10 }}>{Math.max(1, Math.round((card.interval || 1) * 1.2))}d</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn ghost"
-                        style={{
-                          borderColor: 'rgba(59, 130, 246, 0.4)',
-                          color: 'var(--accent)',
-                          flexDirection: 'column',
-                          padding: '8px 4px',
-                        }}
-                        onClick={() => submitReview(4)}
-                        disabled={submitting}
-                      >
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>[3] Good</span>
-                        <span style={{ fontSize: 10, opacity: 0.8 }}>{Math.max(2, Math.round((card.interval || 1) * (card.easeFactor || 2.5)))}d</span>
+                      <button type="button" className="btn ghost" style={{ borderColor: 'color-mix(in srgb, var(--accent) 45%, transparent)', color: 'var(--accent)', flexDirection: 'column', height: 'auto', padding: '8px 6px' }} onClick={() => void submitReview(4)} disabled={submitting}>
+                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>[3] Good</span>
+                        <span className="mono" style={{ fontSize: 10 }}>{Math.max(2, Math.round((card.interval || 1) * (card.easeFactor || 2.5)))}d</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn ghost"
-                        style={{
-                          borderColor: 'rgba(16, 185, 129, 0.4)',
-                          color: 'var(--green, #10b981)',
-                          flexDirection: 'column',
-                          padding: '8px 4px',
-                        }}
-                        onClick={() => submitReview(5)}
-                        disabled={submitting}
-                      >
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>[4] Easy</span>
-                        <span style={{ fontSize: 10, opacity: 0.8 }}>{Math.max(4, Math.round((card.interval || 1) * (card.easeFactor || 2.5) * 1.3))}d</span>
+                      <button type="button" className="btn ghost" style={{ borderColor: 'color-mix(in srgb, var(--green) 45%, transparent)', color: 'var(--green)', flexDirection: 'column', height: 'auto', padding: '8px 6px' }} onClick={() => void submitReview(5)} disabled={submitting}>
+                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>[4] Easy</span>
+                        <span className="mono" style={{ fontSize: 10 }}>{Math.max(4, Math.round((card.interval || 1) * (card.easeFactor || 2.5) * 1.3))}d</span>
                       </button>
                     </div>
                   </div>
@@ -335,25 +245,24 @@ export function RevisionDeck({ dueCards: initialDueCards, allCards, stats }: Rev
               <button
                 type="button"
                 className="btn primary"
-                style={{ alignSelf: 'flex-start', marginTop: 12 }}
+                style={{ alignSelf: 'flex-start', marginTop: 10 }}
                 onClick={() => setRevealed(true)}
               >
-                Show Answer (Space)
+                Reveal Answer (Space)
               </button>
             )}
           </div>
 
-          {/* Standard deck controls */}
           <div className="flash-controls">
             <button type="button" className="btn ghost" onClick={handlePrev}>← Previous</button>
             <button type="button" className="btn" onClick={() => setRevealed((r) => !r)}>
               {revealed ? 'Hide' : 'Show'} Answer
             </button>
             <button type="button" className="btn ghost" onClick={handleNext}>Next →</button>
-            <button type="button" className="btn ghost" onClick={handleShuffle}>⇄ Shuffle</button>
+            <button type="button" className="btn ghost" onClick={handleShuffle}>Shuffle</button>
           </div>
-          <div className="flash-progress">
-            Card {pos + 1} of {cards.length} · <span className="muted">Space: flip · Arrows: navigate</span>
+          <div className="flash-progress mono">
+            Card {pos + 1} of {cards.length} · Space: flip · Arrows: step
           </div>
         </>
       )}

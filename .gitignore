@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.vercel/
 out/
 *.log
 .env
@@ -8,6 +9,10 @@ data/prism.db
 data/prism.db-journal
 data/prism.db-wal
 data/prism.db-shm
+data/meridian.db
+data/meridian.db-journal
+data/meridian.db-wal
+data/meridian.db-shm
 data/*.json.state
 .DS_Store
 *.tsbuildinfo

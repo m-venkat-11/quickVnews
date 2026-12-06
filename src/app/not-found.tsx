@@ -1,12 +1,13 @@
 import Link from 'next/link';
+import { Icon } from '@/components/icons';
 
 export default function NotFound() {
   return (
     <div className="empty" style={{ minHeight: 320, justifyContent: 'center' }}>
-      <span className="e-icon" style={{ fontSize: 34 }}>◇</span>
-      <h3>Signal lost — page not found</h3>
-      <p>The page you requested is outside the current intelligence perimeter.</p>
-      <Link className="btn primary mt-2" href="/">Return to the dashboard</Link>
+      <Icon name="globe" size={30} />
+      <h3>Dispatch Not Found</h3>
+      <p>The requested dossier or route is outside the active Meridian Brief index.</p>
+      <Link className="btn primary mt-2" href="/">Return to Command Desk</Link>
     </div>
   );
 }

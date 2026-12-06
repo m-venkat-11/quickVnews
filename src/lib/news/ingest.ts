@@ -1,8 +1,6 @@
-import { db } from '@/lib/db/index';
-import { parseArticleRow } from '@/lib/db/index';
 import {
   startRun, finishRun, saveArticle, saveBriefing, syncSources, recordSourceFetch,
-  newId, getRun, getBriefing, rotateDailyContent,
+  newId, getRun, getBriefing, rotateDailyContent, listArticles, liveArticleCount,
 } from '@/lib/db/queries';
 import type { Article, BriefingSection, DailyBriefing, UpdateRun } from '@/lib/types';
 import { SOURCE_CATALOG } from './sources';
@@ -23,10 +21,19 @@ export interface IngestResult {
   notes: string | null;
 }
 
-const MAX_PER_SOURCE = 30;
-const MAX_LIVE_ITEMS = 250;
+const MAX_PER_SOURCE = 25;
+const MAX_LIVE_ITEMS = 320;
+const LIVE_LOOKBACK_HOURS = 72;
 
-/** Stable cycle index per 6-hour IST slot, so demo cycles rotate deterministically. */
+const globalState = globalThis as typeof globalThis & {
+  __meridianIngestLock?: Promise<IngestResult> | null;
+  __meridianLastSyncAttempt?: number;
+};
+
+export function isIngestionRunning(): boolean {
+  return Boolean(globalState.__meridianIngestLock);
+}
+
 function slotCycleIndex(slotKey: string): number {
   const [date, hour] = slotKey.split('T');
   const days = Math.floor(new Date(`${date}T00:00:00Z`).getTime() / 86_400_000);
@@ -73,20 +80,27 @@ async function saveBatch(batch: BatchItem[], runId: string): Promise<{ fetched: 
   return { fetched, duplicates, processed, highPriority };
 }
 
-/**
- * Runs one full update cycle.
- * 'live'/'manual': fetch real sources (network-gated), fall back to a labelled demo cycle.
- * 'demo': deterministic offline cycle — no network.
- */
-export async function runIngestion(mode: 'live' | 'demo' | 'manual' = 'live'): Promise<IngestResult> {
+async function tryRevalidateAll(): Promise<void> {
+  if (!process.env.NEXT_RUNTIME) return;
+  try {
+    const { revalidatePath } = await import('next/cache');
+    revalidatePath('/', 'layout');
+  } catch {
+    // Not inside Next.js request/cache context
+  }
+}
+
+async function executeIngestion(mode: 'live' | 'demo' | 'manual'): Promise<IngestResult> {
   syncSources(SOURCE_CATALOG);
   const run = startRun(mode);
+  globalState.__meridianLastSyncAttempt = Date.now();
+
   let fetched = 0, duplicates = 0, processed = 0, failedSources = 0, highPriority = 0;
   const failures: string[] = [];
 
   if (mode === 'live' || mode === 'manual') {
     const batch: BatchItem[] = [];
-    const results = await Promise.allSettled(
+    await Promise.allSettled(
       SOURCE_CATALOG.map(async (src) => {
         const { items, error } = await fetchFeed(src.url);
         recordSourceFetch(src.name, !error, error ?? `OK (${items.length} items)`);
@@ -95,28 +109,38 @@ export async function runIngestion(mode: 'live' | 'demo' | 'manual' = 'live'): P
           return;
         }
         for (const it of items.slice(0, MAX_PER_SOURCE)) {
+          const sourceLabel = it.publisher
+            ? `${it.publisher} (${src.name.split(' — ')[0]})`
+            : src.name;
           batch.push({
-            title: it.title, url: it.url, sourceName: src.name, sourceTier: src.tier,
-            description: it.description, publishedAt: it.publishedAt, isDemo: false,
+            title: it.title,
+            url: it.url,
+            sourceName: sourceLabel,
+            sourceTier: src.tier,
+            description: it.description,
+            publishedAt: it.publishedAt,
+            isDemo: false,
             declaredCategory: src.categories[0],
           });
         }
       })
     );
-    void results;
     failedSources = failures.length;
 
-    const cutoff = Date.now() - 24 * 3_600_000;
+    const cutoff = Date.now() - LIVE_LOOKBACK_HOURS * 3_600_000;
     const recent = batch
       .filter((b) => b.publishedAt.getTime() >= cutoff)
       .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
       .slice(0, MAX_LIVE_ITEMS);
 
     const stats = await saveBatch(recent, run.id);
-    fetched = stats.fetched; duplicates = stats.duplicates; processed = stats.processed; highPriority = stats.highPriority;
+    fetched = stats.fetched;
+    duplicates = stats.duplicates;
+    processed = stats.processed;
+    highPriority = stats.highPriority;
 
-    // Graceful degradation — never show an empty dashboard, never invent "live" news.
-    if (processed === 0) {
+    // Only inject demo fallback if the entire database has zero live articles
+    if (fetched === 0 && liveArticleCount() === 0) {
       const demoItems = demoRawItems(slotCycleIndex(istSlotKey()), new Date()).map<BatchItem>((r) => ({
         title: r.title, url: r.url, sourceName: r.sourceName, sourceTier: r.sourceTier,
         description: r.description ?? null, publishedAt: r.publishedAt, isDemo: true,
@@ -128,8 +152,14 @@ export async function runIngestion(mode: 'live' | 'demo' | 'manual' = 'live'): P
         status: 'partial', fetched, duplicates, processed,
         failed_sources: failedSources, high_priority: highPriority,
         notes: failures.length
-          ? `Live sources unavailable (${failures.slice(0, 3).join('; ')}). Serving labelled sample cycle — last confirmed live update unchanged.`
-          : 'Live sources returned no recent items. Serving labelled sample cycle.',
+          ? `Live sources unreachable (${failures.slice(0, 3).join('; ')}). Showing labelled sample cycle.`
+          : 'Live feeds returned no items in lookback window.',
+      });
+    } else if (fetched === 0 && failedSources === SOURCE_CATALOG.length) {
+      finishRun(run.id, {
+        status: 'failed', fetched, duplicates, processed,
+        failed_sources: failedSources, high_priority: highPriority,
+        notes: `All sources unreachable (${failures.slice(0, 3).join('; ')}). Retaining existing live archive.`,
       });
     } else {
       finishRun(run.id, {
@@ -139,7 +169,6 @@ export async function runIngestion(mode: 'live' | 'demo' | 'manual' = 'live'): P
       });
     }
   } else {
-    // ---- demo mode: deterministic, offline --------------------------------
     const demoItems = demoRawItems(slotCycleIndex(istSlotKey()), new Date()).map<BatchItem>((r) => ({
       title: r.title, url: r.url, sourceName: r.sourceName, sourceTier: r.sourceTier,
       description: r.description ?? null, publishedAt: r.publishedAt, isDemo: true,
@@ -156,6 +185,7 @@ export async function runIngestion(mode: 'live' | 'demo' | 'manual' = 'live'): P
 
   generateBriefing(run.id);
   rotateDailyContent();
+  await tryRevalidateAll();
 
   const finalRun = getRun(run.id)!;
   return {
@@ -172,38 +202,50 @@ export async function runIngestion(mode: 'live' | 'demo' | 'manual' = 'live'): P
 }
 
 /**
- * Builds the daily briefing for a run: top headlines, section splits and
- * "5 things you should remember today".
+ * Runs one full update cycle, coalescing concurrent calls onto the active in-flight run.
+ */
+export async function runIngestion(mode: 'live' | 'demo' | 'manual' = 'live'): Promise<IngestResult> {
+  if (globalState.__meridianIngestLock) {
+    return globalState.__meridianIngestLock;
+  }
+  const promise = executeIngestion(mode).finally(() => {
+    globalState.__meridianIngestLock = null;
+  });
+  globalState.__meridianIngestLock = promise;
+  return promise;
+}
+
+/**
+ * Builds today's daily briefing from recent top articles (even if a run had 0 net-new inserts).
  */
 export function generateBriefing(runId: string): void {
-  const rows = db()
-    .prepare(`SELECT * FROM articles WHERE run_id = ? ORDER BY importance DESC, published_at DESC`)
-    .all(runId) as Record<string, unknown>[];
-  const arts = rows.map(parseArticleRow);
-  if (!arts.length) return;
+  const { items: arts } = listArticles({ hours: 48, pageSize: 60 });
+  const fallback = arts.length ? arts : listArticles({ pageSize: 40 }).items;
+  if (!fallback.length) return;
 
   const byCategory = (cats: string[], n: number): Article[] =>
-    arts.filter((a) => cats.includes(a.category)).slice(0, n);
+    fallback.filter((a) => cats.includes(a.category)).slice(0, n);
 
   const sections: BriefingSection[] = (
     [
-      { key: 'india', title: 'India', cats: ['india', 'politics'], n: 4 },
+      { key: 'india', title: 'India — National & Governance', cats: ['india', 'politics'], n: 4 },
       { key: 'world', title: 'World & Geopolitics', cats: ['world'], n: 4 },
-      { key: 'economy', title: 'Economy', cats: ['economy'], n: 3 },
-      { key: 'science', title: 'Science & AI', cats: ['science', 'ai'], n: 3 },
-      { key: 'ap', title: 'Andhra Pradesh', cats: ['ap', 'vizag'], n: 3 },
-      { key: 'government', title: 'Government', cats: ['government'], n: 3 },
-      { key: 'exam', title: 'Exam Focus', cats: ['jobs', 'upsc'], n: 3 },
+      { key: 'economy', title: 'Economy & Monetary Policy', cats: ['economy'], n: 3 },
+      { key: 'science', title: 'AI, Science & Space', cats: ['science', 'ai'], n: 3 },
+      { key: 'defence', title: 'Defence & Security', cats: ['defence'], n: 3 },
+      { key: 'ap', title: 'Andhra Pradesh & Visakhapatnam', cats: ['ap', 'vizag'], n: 3 },
+      { key: 'government', title: 'Schemes & Policy', cats: ['government'], n: 3 },
+      { key: 'exam', title: 'Exam Radar & Recruitment', cats: ['jobs', 'upsc'], n: 4 },
     ] as const
   )
     .map((s) => ({ key: s.key, title: s.title, articleIds: byCategory([...s.cats], s.n).map((a) => a.id) }))
     .filter((s) => s.articleIds.length > 0);
 
-  const headlines = arts.slice(0, 6).map((a) => a.title);
-  const remember = arts.slice(0, 5).map((a) => {
-    const fact = a.key_facts[0];
+  const headlines = fallback.slice(0, 6).map((a) => a.title);
+  const remember = fallback.slice(0, 5).map((a) => {
+    const fact = a.key_facts[0] || a.prelims_fact;
     const clean = a.title.replace(/^Sample briefing — /, '');
-    return fact ? `${clean} — ${fact}` : clean;
+    return fact && fact.toLowerCase() !== clean.toLowerCase() ? `${clean} — ${fact}` : clean;
   });
 
   const briefing: DailyBriefing = {

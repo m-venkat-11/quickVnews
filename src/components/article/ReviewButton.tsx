@@ -1,11 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Icon } from '@/components/icons';
 
 /** Button to add/remove an article from the spaced-repetition review schedule. */
-export function ReviewButton({ itemId, itemType = 'article' }: { itemId: string; itemType?: string }) {
-  const [added, setAdded] = useState(false);
+export function ReviewButton({
+  itemId,
+  itemType = 'article',
+  initial = false,
+}: {
+  itemId: string;
+  itemType?: string;
+  initial?: boolean;
+}) {
+  const [added, setAdded] = useState(initial);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setAdded(initial);
+  }, [initial]);
 
   const toggle = async () => {
     setLoading(true);
@@ -20,7 +33,9 @@ export function ReviewButton({ itemId, itemType = 'article' }: { itemId: string;
         }),
       });
       if (res.ok) setAdded(!added);
-    } catch { /* silent */ }
+    } catch {
+      // silent fallback
+    }
     setLoading(false);
   };
 
@@ -30,10 +45,11 @@ export function ReviewButton({ itemId, itemType = 'article' }: { itemId: string;
       className={`btn ${added ? 'primary' : 'ghost'}`}
       onClick={toggle}
       disabled={loading}
-      title={added ? 'Remove from revision schedule' : 'Add to spaced-repetition schedule'}
+      title={added ? 'Remove from spaced-repetition schedule' : 'Add to spaced-repetition schedule'}
       style={{ fontSize: 13 }}
     >
-      {added ? '✓ In Review Schedule' : '🧠 Add to Review'}
+      <Icon name={added ? 'check' : 'revision'} size={14} />
+      <span>{added ? 'In Revision Queue' : 'Add to Revision'}</span>
     </button>
   );
 }

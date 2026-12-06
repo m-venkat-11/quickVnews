@@ -2,8 +2,8 @@ import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { APP } from '@/lib/config';
 
-const COOKIE = 'prism_uid';
-const SECRET = process.env.SESSION_SECRET || 'prism-current-dev-secret';
+const COOKIE = 'meridian_uid';
+const SECRET = process.env.SESSION_SECRET || 'meridian-brief-dev-secret';
 const MAX_AGE = 60 * 60 * 24 * 365;
 
 function sign(value: string): string {

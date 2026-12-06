@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Icon, PrismLogo } from '@/components/icons';
+import { Icon, MeridianLogo } from '@/components/icons';
 import { useFeedStatus } from './FeedStatus';
-import { istFull, countdown } from '@/lib/utils/time';
+import { relTime, countdown } from '@/lib/utils/time';
 
 export function Topbar() {
   const status = useFeedStatus();
@@ -16,8 +16,8 @@ export function Topbar() {
 
   useEffect(() => {
     setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    const stored = localStorage.getItem('prism-theme');
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    const stored = localStorage.getItem('meridian-theme') || localStorage.getItem('prism-theme');
     if (stored === 'light' || stored === 'dark') setTheme(stored);
     return () => clearInterval(t);
   }, []);
@@ -38,8 +38,13 @@ export function Topbar() {
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    localStorage.setItem('prism-theme', next);
+    localStorage.setItem('meridian-theme', next);
     document.documentElement.dataset.theme = next;
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ theme: next }),
+    }).catch(() => {});
   };
 
   const submit = (e: React.FormEvent) => {
@@ -48,46 +53,87 @@ export function Topbar() {
     if (q) router.push(`/search?q=${encodeURIComponent(q)}`);
   };
 
-  const nextIn = status.nextUpdate - (now ?? status.nextUpdate);
+  const lastRef = status.lastLiveUpdated ?? status.lastUpdated;
+  const nextIn = now ? status.nextSyncAt - now : status.syncIntervalMinutes * 60_000;
+  const dotClass = status.syncing
+    ? 'syncing'
+    : status.liveArticles === 0
+    ? 'demo'
+    : status.stale
+    ? 'stale'
+    : 'live';
+
+  const statusLabel = status.syncing
+    ? 'Syncing feeds…'
+    : status.syncMessage
+    ? status.syncMessage
+    : status.liveArticles === 0
+    ? 'Sample Mode'
+    : lastRef
+    ? `Live · ${relTime(lastRef, now ?? Date.now())}`
+    : 'Live Ready';
 
   return (
     <header className="topbar">
-      <Link href="/" className="brand-mobile" aria-label="PRISM CURRENT home">
-        <span className="brand-mark"><PrismLogo size={16} /></span>
-        <span className="brand-name" style={{ fontSize: 12.5 }}>PRISM<span>CURRENT</span></span>
+      <Link href="/" className="brand-mobile" aria-label="MERIDIAN BRIEF home">
+        <span className="brand-mark"><MeridianLogo size={17} /></span>
+        <span className="brand-name" style={{ fontSize: 12 }}>MERIDIAN</span>
       </Link>
 
       <form className="topbar-search" role="search" onSubmit={submit}>
-        <span className="ts-icon"><Icon name="search" size={15} /></span>
+        <span className="ts-icon"><Icon name="search" size={14} /></span>
         <input
           ref={inputRef}
           type="search"
-          placeholder="Search headlines, topics, GS papers, countries…"
+          placeholder="Search dispatches, countries, GS papers…"
           aria-label="Search current affairs"
         />
-        <kbd>⌘K</kbd>
+        <kbd>/</kbd>
       </form>
 
-      <div className="topbar-clock" title={status.lastUpdated ? `Last update: ${istFull(status.lastUpdated)} IST` : undefined}>
-        <span className="tc-label">Last Update</span>
-        <span className="tc-value">
-          {status.lastUpdated ? istFull(status.lastUpdated) : '—'}
-        </span>
-      </div>
-      <span className="status-pill" title="Next scheduled 6-hour update">
-        <Icon name="clock" size={12} />
-        {now === null ? '…' : `next in ${countdown(nextIn)}`}
-      </span>
+      <div className="topbar-right">
+        <div
+          className="sync-pill"
+          title={lastRef ? `Last sync: ${relTime(lastRef)} · Auto-sync every ${status.syncIntervalMinutes}m` : 'Automatic live sync active'}
+        >
+          <span className={`sync-dot ${dotClass}`} />
+          <span>{statusLabel}</span>
+          {!status.syncing && !status.syncMessage && now !== null && (
+            <span className="muted">· {countdown(nextIn)}</span>
+          )}
+        </div>
 
-      <Link href="/bookmarks" className="icon-btn" aria-label="Bookmarks" title="Bookmarks">
-        <Icon name="bookmark" size={16} />
-      </Link>
-      <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} title="Toggle theme">
-        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
-      </button>
-      <Link href="/settings" className="icon-btn" aria-label="Settings" title="Settings">
-        <Icon name="settings" size={16} />
-      </Link>
+        <button
+          type="button"
+          className="sync-btn"
+          onClick={() => void status.triggerSync()}
+          disabled={status.syncing}
+          title="Fetch latest RSS and official wires now"
+        >
+          <Icon name="refresh" size={13} className={status.syncing ? 'spin' : undefined} />
+          <span>{status.syncing ? 'Syncing' : 'Sync'}</span>
+        </button>
+
+        <Link href="/settings" className="focus-pill" title="Active exam & location personalization">
+          <Icon name="upsc" size={13} />
+          <span>{status.focusLabel}</span>
+        </Link>
+
+        <Link href="/bookmarks" className="icon-btn" aria-label="Saved & Analytics" title="Saved & Analytics">
+          <Icon name="bookmark" size={15} />
+          {status.savedCount > 0 && <span className="count-dot">{status.savedCount}</span>}
+        </Link>
+
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={toggleTheme}
+          aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          title="Toggle theme"
+        >
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
+        </button>
+      </div>
     </header>
   );
 }

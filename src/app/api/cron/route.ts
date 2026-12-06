@@ -3,6 +3,9 @@ import { CRON_SECRET } from '@/lib/config';
 import { isAdminRequest } from '@/lib/admin';
 import { runIngestion } from '@/lib/news/ingest';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 /** Status ping or Cron trigger (GET). */
 export async function GET(req: Request) {
   const secret = CRON_SECRET;

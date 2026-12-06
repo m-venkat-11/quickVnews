@@ -5,11 +5,11 @@ import { usePathname } from 'next/navigation';
 import { Icon } from '@/components/icons';
 
 const ITEMS: { href: string; label: string; icon: string }[] = [
-  { href: '/', label: 'Feed', icon: 'bolt' },
+  { href: '/', label: 'Desk', icon: 'bolt' },
+  { href: '/topic/geopolitics', label: 'Map', icon: 'globe' },
   { href: '/brief', label: 'Brief', icon: 'doc' },
   { href: '/upsc', label: 'Exam', icon: 'upsc' },
   { href: '/revision', label: 'Revise', icon: 'revision' },
-  { href: '/bookmarks', label: 'Saved', icon: 'bookmark' },
 ];
 
 export function BottomNav() {
@@ -22,8 +22,8 @@ export function BottomNav() {
           href={item.href}
           className={item.href === '/' ? (pathname === '/' ? 'active' : '') : (pathname.startsWith(item.href) ? 'active' : '')}
         >
-          <span className="bn-icon"><Icon name={item.icon} size={20} /></span>
-          {item.label}
+          <Icon name={item.icon} size={18} />
+          <span>{item.label}</span>
         </Link>
       ))}
     </nav>

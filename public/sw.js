@@ -1,5 +1,5 @@
-/* PRISM CURRENT service worker — offline cache-first fallback for the latest briefing. */
-const CACHE = 'prism-v1';
+/* MERIDIAN BRIEF service worker — network-first with cache fallback for offline reading. */
+const CACHE = 'meridian-v2';
 const PRECACHE = ['/', '/brief', '/offline.html'];
 
 self.addEventListener('install', (event) => {
@@ -21,13 +21,15 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/cron')) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+        }
         return res;
       })
       .catch(() =>

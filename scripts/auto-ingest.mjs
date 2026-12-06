@@ -1,11 +1,6 @@
 /**
  * auto-ingest.mjs — Background scheduler that triggers a live ingestion
- * cycle every 6 hours aligned to IST slots (00:00 / 06:00 / 12:00 / 18:00).
- *
- * Run alongside the dev server:
- *   node scripts/auto-ingest.mjs
- *
- * Or use `npm run scheduler` (after adding the script to package.json).
+ * cycle every 30 minutes (configurable via AUTO_SYNC_MINUTES or --interval=N).
  */
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -16,32 +11,10 @@ register('./scripts/alias-loader.mjs', pathToFileURL('./'));
 
 const { runIngestion } = await import('../src/lib/news/ingest.ts');
 
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000; // +05:30
-const INTERVAL_HOURS = 6;
-const SLOT_MS = INTERVAL_HOURS * 60 * 60 * 1000;
-
-/** Returns ms until the next 6-hour IST boundary (00/06/12/18). */
-function msUntilNextSlot() {
-  const nowUTC = Date.now();
-  const nowIST = nowUTC + IST_OFFSET_MS;
-
-  const istDate = new Date(nowIST);
-  const currentHour = istDate.getUTCHours();
-  const currentMin = istDate.getUTCMinutes();
-  const currentSec = istDate.getUTCSeconds();
-
-  // Time elapsed within current 6h slot
-  const hoursIntoSlot = currentHour % INTERVAL_HOURS;
-  const msIntoSlot =
-    hoursIntoSlot * 3600_000 +
-    currentMin * 60_000 +
-    currentSec * 1000;
-
-  const msRemaining = SLOT_MS - msIntoSlot;
-
-  // Add a 30-second buffer so feeds have time to publish
-  return msRemaining + 30_000;
-}
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const argInterval = process.argv.find((a) => a.startsWith('--interval='))?.split('=')[1];
+const INTERVAL_MINUTES = Math.max(5, Number(argInterval || process.env.AUTO_SYNC_MINUTES || 30));
+const INTERVAL_MS = INTERVAL_MINUTES * 60_000;
 
 function formatIST(ms) {
   const d = new Date(ms + IST_OFFSET_MS);
@@ -51,13 +24,13 @@ function formatIST(ms) {
 async function runCycle() {
   const start = Date.now();
   console.log(`\n${'='.repeat(60)}`);
-  console.log(`[SCHEDULER] Starting live ingestion at ${formatIST(start)}`);
+  console.log(`[SYNC] Starting live ingestion at ${formatIST(start)}`);
   console.log(`${'='.repeat(60)}`);
 
   try {
     const result = await runIngestion('live');
     const elapsed = ((Date.now() - start) / 1000).toFixed(1);
-    console.log(`[SCHEDULER] Ingestion complete in ${elapsed}s`);
+    console.log(`[SYNC] Complete in ${elapsed}s`);
     console.log(`  Status:     ${result.status}`);
     console.log(`  Fetched:    ${result.fetched}`);
     console.log(`  Processed:  ${result.processed}`);
@@ -66,31 +39,26 @@ async function runCycle() {
     console.log(`  Failed src: ${result.failedSources}`);
     if (result.notes) console.log(`  Notes:      ${result.notes}`);
   } catch (err) {
-    console.error(`[SCHEDULER] Ingestion failed:`, err);
+    console.error(`[SYNC] Ingestion failed:`, err);
   }
 }
 
 async function loop() {
-  console.log(`[SCHEDULER] PRISM CURRENT Auto-Ingest Scheduler`);
-  console.log(`[SCHEDULER] Runs live ingestion every 6h at 00:00 / 06:00 / 12:00 / 18:00 IST`);
-  console.log(`[SCHEDULER] Current time: ${formatIST(Date.now())}`);
+  console.log(`[SYNC] MERIDIAN BRIEF Dynamic Live Sync Scheduler`);
+  console.log(`[SYNC] Interval: every ${INTERVAL_MINUTES} minutes`);
+  console.log(`[SYNC] Current time: ${formatIST(Date.now())}`);
 
-  // Run first cycle immediately on start
   await runCycle();
 
-  // Then loop on the 6h IST schedule
   while (true) {
-    const waitMs = msUntilNextSlot();
-    const nextTime = Date.now() + waitMs;
-    console.log(`\n[SCHEDULER] Next cycle at ${formatIST(nextTime)} (in ${(waitMs / 60_000).toFixed(0)} minutes)`);
-    console.log(`[SCHEDULER] Sleeping...`);
-
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    const nextTime = Date.now() + INTERVAL_MS;
+    console.log(`\n[SYNC] Next cycle at ${formatIST(nextTime)} (in ${INTERVAL_MINUTES} minutes)`);
+    await new Promise((resolve) => setTimeout(resolve, INTERVAL_MS));
     await runCycle();
   }
 }
 
 loop().catch((err) => {
-  console.error('[SCHEDULER] Fatal error:', err);
+  console.error('[SYNC] Fatal error:', err);
   process.exit(1);
 });

@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArticleCard } from '@/components/article/ArticleCard';
+import { Icon } from '@/components/icons';
 import { bookmarkedArticles, getBookmarks, allFacts, readingStats, getReadIds, reviewStats } from '@/lib/db/queries';
 import { getSessionUserId } from '@/lib/session';
 
-export const metadata: Metadata = { title: 'My Revision & Analytics' };
+export const metadata: Metadata = { title: 'Saved & Analytics' };
 export const dynamic = 'force-dynamic';
 
 export default async function BookmarksPage() {
@@ -21,52 +22,49 @@ export default async function BookmarksPage() {
     <>
       <header className="panel">
         <div className="section-head" style={{ marginBottom: 4 }}>
-          <h2><span className="sh-glyph">🔖</span>My Revision & Analytics</h2>
-          <span className="sh-link">{all.length} saved · {revStats.due} due for review</span>
+          <h2>
+            <span className="sh-glyph"><Icon name="bookmark" size={18} /></span>
+            <span>Saved Dossiers &amp; Study Analytics</span>
+          </h2>
+          <span className="sh-link mono">{all.length} saved · {revStats.due} due</span>
         </div>
         <p className="muted small" style={{ margin: 0 }}>
-          Track reading consistency, review bookmarked analysis, and revise using spaced repetition.
+          Reading consistency, subject distribution, and saved items synced for spaced repetition.
         </p>
       </header>
 
-      {/* Reading Activity & Spaced Repetition Summary */}
-      <section aria-labelledby="analytics-h" style={{ marginBottom: 20 }}>
-        <div className="section-head" style={{ marginBottom: 10 }}>
-          <h2 id="analytics-h" style={{ fontSize: 15 }}>Study Activity & Streaks</h2>
-          <Link className="sh-link" href="/revision">Launch Spaced Repetition Deck →</Link>
+      <section aria-labelledby="analytics-h">
+        <div className="section-head">
+          <h2 id="analytics-h" style={{ fontSize: 15 }}>Study Activity</h2>
+          <Link className="sh-link" href="/revision">Open Spaced Revision →</Link>
         </div>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-          gap: 12,
-        }}>
-          <div className="panel" style={{ padding: '14px 16px', textAlign: 'center' }}>
-            <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--accent)' }}>{readStats.totalRead}</div>
-            <div className="small muted">Articles Read</div>
+        <div className="stat-tiles">
+          <div className="stat-tile">
+            <div className="st-label">Articles Read</div>
+            <div className="st-value">{readStats.totalRead}</div>
           </div>
-          <div className="panel" style={{ padding: '14px 16px', textAlign: 'center' }}>
-            <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--green)' }}>{readStats.thisWeek}</div>
-            <div className="small muted">Read This Week</div>
+          <div className="stat-tile">
+            <div className="st-label">Read This Week</div>
+            <div className="st-value good">{readStats.thisWeek}</div>
           </div>
-          <div className="panel" style={{ padding: '14px 16px', textAlign: 'center' }}>
-            <div style={{ fontSize: 24, fontWeight: 700, color: '#f59e0b' }}>
-              {readStats.streak > 0 ? `🔥 ${readStats.streak}d` : '0d'}
-            </div>
-            <div className="small muted">Reading Streak</div>
+          <div className="stat-tile">
+            <div className="st-label">Reading Streak</div>
+            <div className="st-value warn">{readStats.streak}d</div>
           </div>
-          <div className="panel" style={{ padding: '14px 16px', textAlign: 'center' }}>
-            <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--amber)' }}>{revStats.due}</div>
-            <div className="small muted">Cards Due Today</div>
+          <div className="stat-tile">
+            <div className="st-label">Cards Due</div>
+            <div className="st-value">{revStats.due}</div>
           </div>
         </div>
 
         {readStats.byCategory.length > 0 && (
-          <div className="panel" style={{ marginTop: 12, padding: '12px 16px' }}>
-            <div className="small muted" style={{ marginBottom: 8, fontWeight: 600 }}>Top Subjects Studied:</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {readStats.byCategory.map(c => (
-                <span key={c.category} className="tag" style={{ fontSize: 12 }}>
-                  {c.category} <b style={{ marginLeft: 4, color: 'var(--accent)' }}>{c.count}</b>
+          <div className="panel mt-3" style={{ padding: '12px 16px' }}>
+            <div className="small muted mb-2" style={{ fontWeight: 600 }}>Top Domains Studied</div>
+            <div className="tags">
+              {readStats.byCategory.map((c) => (
+                <span key={c.category} className="tag">
+                  <span>{c.category}</span>
+                  <strong className="mono" style={{ color: 'var(--accent)', marginLeft: 4 }}>{c.count}</strong>
                 </span>
               ))}
             </div>
@@ -76,9 +74,9 @@ export default async function BookmarksPage() {
 
       {all.length === 0 ? (
         <div className="empty">
-          <h3>Nothing saved yet</h3>
-          <p>Tap the bookmark icon on any card, fact or tool — everything lands here for later revision.</p>
-          <Link className="btn ghost mt-2" href="/">Browse the feed</Link>
+          <h3>No saved dispatches yet</h3>
+          <p>Bookmark any article, concept capsule, or tool to collect it here for structured revision.</p>
+          <Link className="btn ghost mt-2" href="/">Browse Command Desk</Link>
         </div>
       ) : (
         <>
@@ -86,11 +84,11 @@ export default async function BookmarksPage() {
             <section aria-labelledby="ba-h">
               <div className="section-head">
                 <h2 id="ba-h" style={{ fontSize: 15 }}>Saved Articles ({savedArticles.length})</h2>
-                <Link className="sh-link" href="/revision">Open Revision Mode →</Link>
+                <Link className="sh-link" href="/revision">Launch Revision →</Link>
               </div>
               <div className="grid-cards cols-2">
                 {savedArticles.map((a) => (
-                  <ArticleCard key={a.id} article={a} isRead={readIds.has(a.id)} />
+                  <ArticleCard key={a.id} article={a} isRead={readIds.has(a.id)} isBookmarked />
                 ))}
               </div>
             </section>
@@ -98,7 +96,7 @@ export default async function BookmarksPage() {
 
           {savedFacts.length > 0 && (
             <section aria-labelledby="bf-h">
-              <div className="section-head"><h2 id="bf-h" style={{ fontSize: 15 }}>Facts, Capsules & Tools</h2></div>
+              <div className="section-head"><h2 id="bf-h" style={{ fontSize: 15 }}>Saved Capsules &amp; Tools</h2></div>
               <div className="grid-cards cols-3">
                 {savedFacts.map((f) => (
                   <div key={f.id} className="card">

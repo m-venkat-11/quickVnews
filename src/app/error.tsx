@@ -1,15 +1,16 @@
 'use client';
 
+import { Icon } from '@/components/icons';
+
 export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
     <div className="empty" style={{ minHeight: 300, justifyContent: 'center' }}>
-      <span className="e-icon" style={{ fontSize: 34 }}>⚠</span>
-      <h3>Something interrupted the feed</h3>
+      <Icon name="alert" size={30} />
+      <h3>Feed Request Interrupted</h3>
       <p>
-        The intelligence panel couldn’t complete this request. Your last cached briefing is still available offline —
-        or retry now.
+        Meridian Brief could not load this view. Cached briefings remain available offline, or you can retry now.
       </p>
-      <code className="small muted">{error.message.slice(0, 140)}</code>
+      <code className="small muted mono">{error.message.slice(0, 140)}</code>
       <button type="button" className="btn primary mt-2" onClick={reset}>Retry</button>
     </div>
   );

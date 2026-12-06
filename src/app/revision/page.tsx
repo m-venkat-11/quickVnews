@@ -2,11 +2,15 @@ import type { Metadata } from 'next';
 import { RevisionDeck, type DeckCard } from '@/components/revision/RevisionDeck';
 import { listArticles, bookmarkedArticles, factsForDate, getDueReviews, reviewStats, getArticle } from '@/lib/db/queries';
 import { getSessionUserId } from '@/lib/session';
+import { ensureLiveReady } from '@/lib/news/coldstart';
+import { Icon } from '@/components/icons';
 
-export const metadata: Metadata = { title: 'Revision & Spaced Repetition' };
+export const metadata: Metadata = { title: 'Spaced Revision' };
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export default async function RevisionPage() {
+  await ensureLiveReady();
   const userId = await getSessionUserId();
   const saved = bookmarkedArticles(userId);
   const stats = reviewStats(userId);
@@ -21,7 +25,9 @@ export default async function RevisionPage() {
         dueCards.push({
           id: a.id,
           itemType: 'article',
-          question: org ? `Which organization is central to this development — “${a.title.replace(/^Sample briefing — /, '')}”?` : `What happened: ${a.title.replace(/^Sample briefing — /, '')}?`,
+          question: org
+            ? `Which institution is central to: “${a.title.replace(/^Sample briefing — /, '')}”?`
+            : `Brief recall: ${a.title.replace(/^Sample briefing — /, '')}`,
           answer: org ?? (a.quick_summary ?? a.summary ?? ''),
           why: a.why_it_matters,
           source: a.source_name.replace(/ \(sample\)$/, ''),
@@ -35,7 +41,7 @@ export default async function RevisionPage() {
     }
   }
 
-  const { items: topItems } = listArticles({ pageSize: 14 });
+  const { items: topItems } = listArticles({ pageSize: 16 });
   const daily = factsForDate();
   const allCards: DeckCard[] = [];
 
@@ -45,7 +51,9 @@ export default async function RevisionPage() {
     allCards.push({
       id: a.id,
       itemType: 'article',
-      question: org ? `Which organization is central to this development — “${a.title.replace(/^Sample briefing — /, '')}”?` : `What happened: ${a.title.replace(/^Sample briefing — /, '')}?`,
+      question: org
+        ? `Which institution is central to: “${a.title.replace(/^Sample briefing — /, '')}”?`
+        : `Brief recall: ${a.title.replace(/^Sample briefing — /, '')}`,
       answer: org ?? (a.quick_summary ?? a.summary ?? ''),
       why: a.why_it_matters,
       source: a.source_name.replace(/ \(sample\)$/, ''),
@@ -60,7 +68,7 @@ export default async function RevisionPage() {
       question: c.title.replace(/^Understand: /, 'Explain: '),
       answer: c.body ?? '',
       why: c.why_it_matters,
-      source: 'Learning capsule',
+      source: 'Concept capsule',
       href: '/facts',
     });
   }
@@ -69,11 +77,14 @@ export default async function RevisionPage() {
     <>
       <header className="panel">
         <div className="section-head" style={{ marginBottom: 4 }}>
-          <h2><span className="sh-glyph">🧠</span>Revision & Spaced Repetition</h2>
-          <span className="sh-link">{stats.due} due · {allCards.length} in deck</span>
+          <h2>
+            <span className="sh-glyph"><Icon name="revision" size={18} /></span>
+            <span>Spaced Repetition Deck</span>
+          </h2>
+          <span className="sh-link mono">{stats.due} due · {allCards.length} cards</span>
         </div>
         <p className="muted small" style={{ margin: 0 }}>
-          Master current affairs with SM-2 spaced repetition. Rate how well you recall each item to schedule future reviews at optimal retention intervals.
+          Active recall powered by SM-2 scheduling. Rate your retention to space reviews at optimal memory intervals.
         </p>
       </header>
       <RevisionDeck dueCards={dueCards} allCards={allCards} stats={stats} />

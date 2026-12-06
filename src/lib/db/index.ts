@@ -1,28 +1,41 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve, isAbsolute } from 'node:path';
 import { DB_PATH, CATEGORIES } from '@/lib/config';
 import { seedIfEmpty } from './seed';
 import { SOURCE_CATALOG } from '@/lib/news/sources';
 import { DEMO_TEMPLATES } from '@/lib/news/demo';
 import { istDateKey } from '@/lib/utils/time';
+import { cleanNewsText, isMostlyEnglish, isNoiseStory, normalizeTitle } from '@/lib/utils/text';
 
 let _db: DatabaseSync | null = null;
 
-/** Singleton connection. Uses WAL or DELETE journal mode with automatic Vercel /tmp path support. */
+/** Singleton connection. Migrates legacy prism.db -> meridian.db if needed. */
 export function db(): DatabaseSync {
   if (_db) return _db;
   const isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-  const targetPath = DB_PATH || (isVercel ? '/tmp/prism.db' : 'data/prism.db');
-  const path = isAbsolute(targetPath) ? targetPath : resolve(process.cwd(), targetPath);
+  const targetPath = DB_PATH || (isVercel ? '/tmp/meridian.db' : 'data/meridian.db');
+  const dbPath = isAbsolute(targetPath) ? targetPath : resolve(process.cwd(), targetPath);
 
   try {
-    mkdirSync(dirname(path), { recursive: true });
+    mkdirSync(dirname(dbPath), { recursive: true });
   } catch {
     // Read-only or directory already exists
   }
 
-  _db = new DatabaseSync(path);
+  // Preserve bookmarks & history from legacy prism.db on first upgrade
+  if (!existsSync(dbPath) && !isVercel) {
+    const legacyPath = resolve(dirname(dbPath), 'prism.db');
+    if (existsSync(legacyPath)) {
+      try {
+        copyFileSync(legacyPath, dbPath);
+      } catch {
+        // Ignore copy errors and start fresh
+      }
+    }
+  }
+
+  _db = new DatabaseSync(dbPath);
   try {
     _db.exec('PRAGMA journal_mode = WAL;');
   } catch {
@@ -32,9 +45,11 @@ export function db(): DatabaseSync {
       // Safe fallback
     }
   }
+  _db.exec('PRAGMA busy_timeout = 5000;');
   _db.exec('PRAGMA foreign_keys = ON;');
   migrate(_db);
   autoSeed(_db);
+  cleanLegacyData(_db);
   return _db;
 }
 
@@ -51,30 +66,30 @@ function migrate(d: DatabaseSync): void {
     background TEXT,
     why_it_matters TEXT,
     india_angle TEXT,
-    key_facts TEXT,               -- JSON array
+    key_facts TEXT,
     importance INTEGER NOT NULL DEFAULT 0,
     priority TEXT NOT NULL DEFAULT 'MEDIUM',
     exam_relevance TEXT,
     gs_paper TEXT,
     prelims_fact TEXT,
     upsc_angle TEXT,
-    static_concepts TEXT,         -- JSON array
+    static_concepts TEXT,
     category TEXT NOT NULL,
     subcategory TEXT,
-    keywords TEXT,                -- JSON array
-    entities TEXT,                -- JSON array
-    countries TEXT,               -- JSON array
+    keywords TEXT,
+    entities TEXT,
+    countries TEXT,
     region TEXT,
     source_name TEXT NOT NULL,
     source_url TEXT NOT NULL,
     source_tier INTEGER NOT NULL DEFAULT 3,
-    sources TEXT,                 -- JSON array of {name,url}
+    sources TEXT,
     confidence TEXT,
     ai_processed INTEGER NOT NULL DEFAULT 0,
     is_demo INTEGER NOT NULL DEFAULT 0,
     upsc_score INTEGER NOT NULL DEFAULT 0,
-    url_hash TEXT UNIQUE,         -- dedupe key
-    title_norm TEXT,              -- normalized title for similarity dedupe
+    url_hash TEXT UNIQUE,
+    title_norm TEXT,
     published_at TEXT NOT NULL,
     fetched_at TEXT NOT NULL,
     run_id TEXT,
@@ -92,7 +107,7 @@ function migrate(d: DatabaseSync): void {
     url TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'rss',
     tier INTEGER NOT NULL DEFAULT 3,
-    categories TEXT NOT NULL DEFAULT '[]',   -- JSON array
+    categories TEXT NOT NULL DEFAULT '[]',
     enabled INTEGER NOT NULL DEFAULT 1,
     last_status TEXT,
     last_fetched_at TEXT,
@@ -129,7 +144,7 @@ function migrate(d: DatabaseSync): void {
   CREATE TABLE IF NOT EXISTS bookmarks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
-    item_type TEXT NOT NULL DEFAULT 'article',  -- article | fact | learning | tool
+    item_type TEXT NOT NULL DEFAULT 'article',
     item_id TEXT NOT NULL,
     note TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -138,18 +153,18 @@ function migrate(d: DatabaseSync): void {
   CREATE INDEX IF NOT EXISTS idx_bookmarks_user ON bookmarks(user_id, item_type);
 
   CREATE TABLE IF NOT EXISTS daily_briefings (
-    date TEXT PRIMARY KEY,                       -- IST YYYY-MM-DD
+    date TEXT PRIMARY KEY,
     run_id TEXT,
     generated_at TEXT NOT NULL,
-    headlines TEXT NOT NULL,                     -- JSON array
-    remember TEXT NOT NULL,                      -- JSON array (5 things)
-    sections TEXT NOT NULL                       -- JSON array of {key,title,articleIds}
+    headlines TEXT NOT NULL,
+    remember TEXT NOT NULL,
+    sections TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS exam_tags (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tag TEXT UNIQUE NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'gs',             -- gs | prelims | optional | state
+    kind TEXT NOT NULL DEFAULT 'gs',
     description TEXT
   );
 
@@ -181,7 +196,7 @@ function migrate(d: DatabaseSync): void {
 
   CREATE TABLE IF NOT EXISTS facts (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,                          -- fact | learning | fun | tool
+    kind TEXT NOT NULL,
     category TEXT,
     title TEXT NOT NULL,
     body TEXT,
@@ -189,12 +204,11 @@ function migrate(d: DatabaseSync): void {
     context TEXT,
     exam_relevance TEXT,
     key_fact TEXT,
-    meta TEXT,                                   -- JSON object
-    date TEXT                                    -- assigned IST date
+    meta TEXT,
+    date TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_facts_date ON facts(date, kind);
 
-  -- FTS5 full-text search virtual table
   CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(
     title, summary, why_it_matters, exam_relevance,
     keywords, countries, entities, gs_paper, static_concepts,
@@ -202,7 +216,6 @@ function migrate(d: DatabaseSync): void {
     tokenize='porter unicode61'
   );
 
-  -- Triggers to keep FTS in sync with the articles table
   CREATE TRIGGER IF NOT EXISTS articles_ai AFTER INSERT ON articles BEGIN
     INSERT INTO articles_fts(rowid, title, summary, why_it_matters, exam_relevance,
       keywords, countries, entities, gs_paper, static_concepts)
@@ -226,7 +239,6 @@ function migrate(d: DatabaseSync): void {
       new.keywords, new.countries, new.entities, new.gs_paper, new.static_concepts);
   END;
 
-  -- Read tracking
   CREATE TABLE IF NOT EXISTS read_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -237,18 +249,17 @@ function migrate(d: DatabaseSync): void {
   );
   CREATE INDEX IF NOT EXISTS idx_read_user ON read_history(user_id, read_at DESC);
 
-  -- Spaced-repetition review schedule (SM-2 algorithm)
   CREATE TABLE IF NOT EXISTS review_schedule (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
-    item_type TEXT NOT NULL DEFAULT 'article',   -- article | fact
+    item_type TEXT NOT NULL DEFAULT 'article',
     item_id TEXT NOT NULL,
-    ease_factor REAL NOT NULL DEFAULT 2.5,       -- SM-2 ease factor
-    interval_days INTEGER NOT NULL DEFAULT 1,    -- days until next review
-    repetitions INTEGER NOT NULL DEFAULT 0,      -- consecutive correct
-    next_review TEXT NOT NULL,                   -- ISO date of next review
+    ease_factor REAL NOT NULL DEFAULT 2.5,
+    interval_days INTEGER NOT NULL DEFAULT 1,
+    repetitions INTEGER NOT NULL DEFAULT 0,
+    next_review TEXT NOT NULL,
     last_reviewed TEXT,
-    last_quality INTEGER,                        -- last quality rating (0-5)
+    last_quality INTEGER,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(user_id, item_type, item_id)
   );
@@ -256,7 +267,6 @@ function migrate(d: DatabaseSync): void {
   `);
 }
 
-/** Row → typed record with JSON columns parsed. */
 export function parseArticleRow(row: Record<string, unknown>): import('@/lib/types').Article {
   const j = (v: unknown, fb: string[] = []): string[] => {
     try {
@@ -311,53 +321,118 @@ export function parseArticleRow(row: Record<string, unknown>): import('@/lib/typ
   };
 }
 
-/** Automatically seeds categories, sources, facts, and initial sample articles if DB is fresh. */
 function autoSeed(d: DatabaseSync): void {
   try {
-    // 1. Categories
-    const catCount = (d.prepare('SELECT COUNT(*) AS c FROM categories').get() as { c: number })?.c ?? 0;
-    if (catCount === 0) {
-      const insertCat = d.prepare(
-        `INSERT INTO categories (slug, label, short, description, parent, weight, icon)
-         VALUES (?,?,?,?,?,?,?)
-         ON CONFLICT(slug) DO UPDATE SET label=excluded.label, short=excluded.short, description=excluded.description`
-      );
-      for (const c of CATEGORIES) {
-        insertCat.run(c.slug, c.label, c.short, c.description, c.parent, c.weight, c.icon);
-      }
+    const insertCat = d.prepare(
+      `INSERT INTO categories (slug, label, short, description, parent, weight, icon)
+       VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(slug) DO UPDATE SET label=excluded.label, short=excluded.short, description=excluded.description, weight=excluded.weight, icon=excluded.icon`
+    );
+    for (const c of CATEGORIES) {
+      insertCat.run(c.slug, c.label, c.short, c.description, c.parent, c.weight, c.icon);
     }
 
-    // 2. Sources
-    const srcCount = (d.prepare('SELECT COUNT(*) AS c FROM sources').get() as { c: number })?.c ?? 0;
-    if (srcCount === 0) {
-      const insSrc = d.prepare(
-        `INSERT INTO sources (name, url, kind, tier, categories) VALUES (?,?,?,?,?)
-         ON CONFLICT(name) DO UPDATE SET url=excluded.url, tier=excluded.tier, categories=excluded.categories`
-      );
-      for (const s of SOURCE_CATALOG) {
-        insSrc.run(s.name, s.url, s.kind, s.tier, JSON.stringify(s.categories));
+    const activeNames = new Set(SOURCE_CATALOG.map((s) => s.name));
+    const existingSrc = d.prepare('SELECT name, url FROM sources').all() as { name: string; url: string }[];
+    for (const row of existingSrc) {
+      if (!activeNames.has(row.name)) {
+        d.prepare('DELETE FROM sources WHERE name = ?').run(row.name);
       }
     }
+    const insSrc = d.prepare(
+      `INSERT INTO sources (name, url, kind, tier, categories) VALUES (?,?,?,?,?)
+       ON CONFLICT(name) DO UPDATE SET
+         url=excluded.url,
+         kind=excluded.kind,
+         tier=excluded.tier,
+         categories=excluded.categories,
+         enabled=CASE WHEN sources.url != excluded.url THEN 1 ELSE sources.enabled END,
+         fail_count=CASE WHEN sources.url != excluded.url THEN 0 ELSE sources.fail_count END`
+    );
+    for (const s of SOURCE_CATALOG) {
+      insSrc.run(s.name, s.url, s.kind, s.tier, JSON.stringify(s.categories));
+    }
 
-    // 3. Facts
     seedIfEmpty();
-
-    // 4. Rotate daily facts
     rotateDailyFacts(d);
 
-    // 5. Initial Articles
     const artCount = (d.prepare('SELECT COUNT(*) AS c FROM articles').get() as { c: number })?.c ?? 0;
     if (artCount === 0) {
       seedInitialArticles(d);
-      // Trigger background live ingest from all sources
-      setTimeout(() => {
-        import('@/lib/news/ingest')
-          .then(({ runIngestion }) => runIngestion('live'))
-          .catch(() => {});
-      }, 100);
     }
   } catch (err) {
     console.error('Auto-seed error:', err);
+  }
+}
+
+/** One-time cleanup for legacy polluted rows (raw HTML tags, entities, Hindi PIB, gaming noise). */
+function cleanLegacyData(d: DatabaseSync): void {
+  try {
+    const rows = d
+      .prepare('SELECT id, title, quick_summary, summary, deep_summary, what_happened FROM articles')
+      .all() as {
+        id: string;
+        title: string;
+        quick_summary: string | null;
+        summary: string | null;
+        deep_summary: string | null;
+        what_happened: string | null;
+      }[];
+
+    const bookmarked = new Set(
+      (d.prepare("SELECT item_id FROM bookmarks WHERE item_type = 'article'").all() as { item_id: string }[]).map(
+        (r) => r.item_id
+      )
+    );
+
+    const del = d.prepare('DELETE FROM articles WHERE id = ?');
+    const upd = d.prepare(
+      `UPDATE articles SET title=?, quick_summary=?, summary=?, deep_summary=?, what_happened=?, title_norm=? WHERE id=?`
+    );
+
+    let changed = false;
+    for (const r of rows) {
+      const cleanTitle = cleanNewsText(r.title);
+      if (!bookmarked.has(r.id) && (!isMostlyEnglish(cleanTitle) || isNoiseStory(cleanTitle, r.summary))) {
+        del.run(r.id);
+        changed = true;
+        continue;
+      }
+
+      const cleanQuick = r.quick_summary ? cleanNewsText(r.quick_summary) : null;
+      const cleanSummary = r.summary ? cleanNewsText(r.summary) : null;
+      const cleanDeep = r.deep_summary ? cleanNewsText(r.deep_summary) : null;
+      const cleanWhat = r.what_happened ? cleanNewsText(r.what_happened) : null;
+
+      if (
+        cleanTitle !== r.title ||
+        cleanQuick !== r.quick_summary ||
+        cleanSummary !== r.summary ||
+        cleanDeep !== r.deep_summary ||
+        cleanWhat !== r.what_happened
+      ) {
+        upd.run(
+          cleanTitle,
+          cleanQuick,
+          cleanSummary,
+          cleanDeep,
+          cleanWhat,
+          normalizeTitle(cleanTitle),
+          r.id
+        );
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      try {
+        d.exec(`INSERT INTO articles_fts(articles_fts) VALUES('rebuild')`);
+      } catch {
+        // Ignore FTS rebuild failure
+      }
+    }
+  } catch (err) {
+    console.error('Legacy cleanup error:', err);
   }
 }
 
@@ -371,13 +446,15 @@ function rotateDailyFacts(d: DatabaseSync): void {
     for (const kind of ['fact', 'fun', 'learning', 'tool']) {
       const rows = d.prepare(`SELECT id FROM facts WHERE kind = ? AND (date IS NULL OR date != ?) ORDER BY id`).all(kind, today) as { id: string }[];
       if (!rows.length) continue;
-      const n = kind === 'learning' ? 5 : 1;
+      const n = kind === 'learning' ? 4 : 1;
       for (let i = 0; i < Math.min(n, rows.length); i++) {
         const id = rows[(dayIndex + i) % rows.length].id;
         d.prepare('UPDATE facts SET date = ? WHERE id = ?').run(today, id);
       }
     }
-  } catch {}
+  } catch {
+    // Ignore rotation errors
+  }
 }
 
 function seedInitialArticles(d: DatabaseSync): void {
@@ -408,14 +485,14 @@ function seedInitialArticles(d: DatabaseSync): void {
       defence: 'GS-III',
       environment: 'GS-III',
       politics: 'GS-II',
-      jobs: 'UPSC / APPSC',
+      jobs: 'GS-II',
       india: 'GS-II',
     };
 
     const now = new Date();
     DEMO_TEMPLATES.forEach((t, i) => {
       const id = `art_demo_${i + 1}`;
-      const pubTime = new Date(now.getTime() - i * 3600_000).toISOString();
+      const pubTime = new Date(now.getTime() - i * 1800_000).toISOString();
       const gs = gsMap[t.category] || 'GS-II';
       insert.run(
         id,
@@ -423,9 +500,9 @@ function seedInitialArticles(d: DatabaseSync): void {
         t.description.slice(0, 160),
         t.description,
         `Direct impact on ${t.category} governance and syllabus relevance for ${gs}.`,
-        `Key development relevant for competitive examinations in India.`,
+        'Relevant for national policy tracking and competitive examinations in India.',
         JSON.stringify([t.title.replace(/^Sample briefing — /, ''), `Source: ${t.sourceName}`]),
-        75,
+        76,
         i < 4 ? 'HIGH' : 'MEDIUM',
         `${gs} — Current Affairs & Mains analytical anchor`,
         gs,
@@ -434,7 +511,7 @@ function seedInitialArticles(d: DatabaseSync): void {
         t.sourceUrl,
         t.sourceTier,
         'source-verified',
-        1,
+        0,
         1,
         pubTime,
         pubTime
@@ -448,4 +525,3 @@ function seedInitialArticles(d: DatabaseSync): void {
     console.error('Error seeding initial articles:', err);
   }
 }
-

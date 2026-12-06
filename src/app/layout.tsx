@@ -25,13 +25,13 @@ export const metadata: Metadata = {
     type: 'website',
   },
   keywords: [
-    'UPSC current affairs', 'APPSC', 'government exams', 'India news analysis',
-    'geopolitics', 'Andhra Pradesh news', 'Visakhapatnam', 'AI news dashboard',
+    'geopolitics intelligence', 'UPSC current affairs', 'APPSC', 'Indian economy',
+    'India foreign policy', 'Andhra Pradesh news', 'Visakhapatnam', 'Meridian Brief',
   ],
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0b0e13',
+  themeColor: '#080c12',
   width: 'device-width',
   initialScale: 1,
 };
@@ -39,14 +39,22 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const userId = await getSessionUserId();
   const prefs = getPrefs(userId);
-  const theme = (prefs as { theme?: string }).theme === 'light' ? 'light' : 'dark';
+  const theme = prefs.theme === 'light' ? 'light' : 'dark';
 
   return (
     <html lang="en" data-theme={theme} suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600;6..72,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        />
+      </head>
       <body>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem('prism-theme');if(s){document.documentElement.dataset.theme=s;}}catch(e){}})();`,
+            __html: `(function(){try{var s=localStorage.getItem('meridian-theme')||localStorage.getItem('prism-theme');if(s==='light'||s==='dark'){document.documentElement.dataset.theme=s;}}catch(e){}})();`,
           }}
         />
         <AppShell>{children}</AppShell>

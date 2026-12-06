@@ -1,4 +1,4 @@
-/** Shared domain types for PRISM CURRENT. */
+/** Shared domain types for MERIDIAN BRIEF. */
 
 export type Priority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 

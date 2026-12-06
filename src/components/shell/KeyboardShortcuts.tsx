@@ -151,7 +151,7 @@ export function KeyboardShortcuts() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h3 style={{ margin: 0, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>⌨️</span> Keyboard Shortcuts
+                Keyboard Shortcuts
               </h3>
               <button
                 type="button"

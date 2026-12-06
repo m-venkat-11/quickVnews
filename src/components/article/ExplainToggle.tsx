@@ -7,22 +7,33 @@ type Level = 'quick' | 'standard' | 'deep';
 
 const LABELS: Record<Level, string> = { quick: 'QUICK', standard: 'STANDARD', deep: 'DEEP' };
 
-export function ExplainToggle({ article }: { article: Article }) {
-  const [level, setLevel] = useState<Level>('standard');
+export function ExplainToggle({
+  article,
+  defaultLevel = 'standard',
+}: {
+  article: Article;
+  defaultLevel?: string;
+}) {
+  const initial: Level =
+    defaultLevel === 'quick' || defaultLevel === 'deep' ? defaultLevel : 'standard';
+  const [level, setLevel] = useState<Level>(initial);
 
   const body =
-    level === 'quick' ? (article.quick_summary ?? article.summary)
-    : level === 'standard' ? (article.summary ?? article.quick_summary)
-    : (article.deep_summary ?? article.summary);
+    level === 'quick'
+      ? article.quick_summary ?? article.summary
+      : level === 'standard'
+      ? article.summary ?? article.quick_summary
+      : article.deep_summary ?? article.summary;
 
   return (
     <div className="article-section">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <h3 style={{ margin: 0 }}>AI Explanation</h3>
+        <h3 style={{ margin: 0 }}>Executive Synthesis</h3>
         <div className="level-toggle" role="tablist" aria-label="Explanation depth">
           {(Object.keys(LABELS) as Level[]).map((l) => (
             <button
               key={l}
+              type="button"
               role="tab"
               aria-selected={level === l}
               className={level === l ? 'active' : ''}
@@ -33,17 +44,23 @@ export function ExplainToggle({ article }: { article: Article }) {
           ))}
         </div>
       </div>
+
       <p className="prose-lead" style={{ marginTop: 12 }}>{body ?? 'Summary unavailable.'}</p>
 
-      {article.simple_explanation && (
+      {article.simple_explanation && article.simple_explanation !== body && (
         <div className="card-why" style={{ marginTop: 12 }}>
-          <span className="cw-label">SIMPLY PUT</span>
+          <span className="cw-label">PLAIN BRIEF</span>
           <span>{article.simple_explanation}</span>
         </div>
       )}
+
       <p className="small muted" style={{ margin: '8px 0 0' }}>
-        {level === 'quick' ? '30-second version.' : level === 'standard' ? 'The 2-minute read.' : 'Full background and implications.'}
-        {' '}AI summarized from the linked source — always cross-check the original.
+        {level === 'quick'
+          ? '20-second scan.'
+          : level === 'standard'
+          ? 'Standard policy brief.'
+          : 'Extended syllabus & strategic context.'}{' '}
+        Verify primary text via original linked source.
       </p>
     </div>
   );

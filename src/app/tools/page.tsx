@@ -1,33 +1,42 @@
 import type { Metadata } from 'next';
 import { FactCard } from '@/components/facts/FactCard';
-import { factsForDate, allFacts } from '@/lib/db/queries';
+import { Icon } from '@/components/icons';
+import { factsForDate, allFacts, getBookmarkedIdSet } from '@/lib/db/queries';
+import { getSessionUserId } from '@/lib/session';
 
-export const metadata: Metadata = { title: 'Free AI Tools' };
-export const revalidate = 600;
+export const metadata: Metadata = { title: 'Study Tools' };
+export const dynamic = 'force-dynamic';
 
 export default async function ToolsPage() {
+  const userId = await getSessionUserId();
+  const bmTool = getBookmarkedIdSet(userId, 'tool');
   const daily = factsForDate();
   const tools = allFacts('tool');
 
   return (
     <>
-      {daily.tool && <FactCard variant="tool" item={daily.tool} />}
+      {daily.tool && <FactCard variant="tool" item={daily.tool} isBookmarked={bmTool.has(daily.tool.id)} />}
 
       <section aria-labelledby="all-h">
         <div className="section-head">
-          <h2 id="all-h"><span className="sh-glyph">🛠️</span>Vetted Free Tools</h2>
-          <span className="sh-link">safe, genuinely useful, free-tier friendly</span>
+          <h2 id="all-h">
+            <span className="sh-glyph"><Icon name="wrench" size={16} /></span>
+            <span>Vetted Research &amp; Study Tools</span>
+          </h2>
+          <span className="sh-link">Free-tier accessible</span>
         </div>
         <div className="grid-cards cols-3">
-          {tools.map((t) => <FactCard key={t.id} variant="tool" item={t} compact />)}
+          {tools.map((t) => (
+            <FactCard key={t.id} variant="tool" item={t} compact isBookmarked={bmTool.has(t.id)} />
+          ))}
         </div>
       </section>
 
       <div className="panel">
-        <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Vetting policy</h3>
+        <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Curation Standard</h3>
         <p className="small muted" style={{ margin: 0 }}>
-          Tools are listed only when they are free-tier usable, from reputable providers, and useful for study workflows.
-          Unsafe, scammy or misleading tools are never recommended. No referral links, no paid placements.
+          Tools listed here offer usable free tiers from established providers for document synthesis, research,
+          and quantitative exam preparation. No sponsored placements or affiliate links.
         </p>
       </div>
     </>
