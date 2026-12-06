@@ -122,7 +122,6 @@ export function LiveDesk({
     [status]
   );
 
-  // When user triggers Sync or auto-poll updates, refresh active stream cleanly
   const lastNonceRef = useRef(status.syncNonce);
   useEffect(() => {
     if (status.syncNonce > lastNonceRef.current) {
@@ -168,37 +167,46 @@ export function LiveDesk({
 
   return (
     <div className="desk-clean">
-      {/* ---------------- SLIM HEADER + VIEW SWITCH ---------------- */}
-      <div className="desk-toprow">
-        <div>
-          <span className="desk-date-kicker">{dateLabel} · {total} stories</span>
-          <h1 className="desk-clean-title">Today’s Briefings</h1>
+      {/* ---------------- UNIFIED FULL-WIDTH CONTROLS STRIP ---------------- */}
+      <div className="desk-controls-bar">
+        <div className="mode-pill" role="tablist" aria-label="Reading mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'shorts'}
+            className={viewMode === 'shorts' ? 'active' : ''}
+            onClick={() => switchMode('shorts')}
+          >
+            <Icon name="layers" size={14} />
+            <span>Swipe</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'scroll'}
+            className={viewMode === 'scroll' ? 'active' : ''}
+            onClick={() => switchMode('scroll')}
+          >
+            <Icon name="doc" size={14} />
+            <span>Scroll</span>
+          </button>
         </div>
 
-        <div className="desk-toprow-actions">
-          <div className="mode-pill" role="tablist" aria-label="Reading mode">
+        <nav className="topic-strip" aria-label="Topics">
+          {DOMAIN_TABS.map((t) => (
             <button
+              key={t.key}
               type="button"
-              role="tab"
-              aria-selected={viewMode === 'shorts'}
-              className={viewMode === 'shorts' ? 'active' : ''}
-              onClick={() => switchMode('shorts')}
+              className={`topic-pill${tab === t.key ? ' active' : ''}`}
+              onClick={() => applyFilter({ tabKey: t.key, size: 24 })}
             >
-              <Icon name="layers" size={14} />
-              <span>Swipe</span>
+              {t.label}
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'scroll'}
-              className={viewMode === 'scroll' ? 'active' : ''}
-              onClick={() => switchMode('scroll')}
-            >
-              <Icon name="doc" size={14} />
-              <span>Scroll</span>
-            </button>
-          </div>
+          ))}
+        </nav>
 
+        <div className="desk-meta-end">
+          <span className="desk-date-chip mono">{dateLabel} · {total}</span>
           <button
             type="button"
             className={`chip${filtersOpen || activeFilterCount > 0 ? ' active' : ''}`}
@@ -210,20 +218,6 @@ export function LiveDesk({
           </button>
         </div>
       </div>
-
-      {/* ---------------- CLEAN SINGLE-ROW TOPIC TABS ---------------- */}
-      <nav className="topic-strip" aria-label="Topics">
-        {DOMAIN_TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`topic-pill${tab === t.key ? ' active' : ''}`}
-            onClick={() => applyFilter({ tabKey: t.key, size: 24 })}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
 
       {/* ---------------- COLLAPSIBLE FILTERS DRAWER ---------------- */}
       {filtersOpen && (
@@ -274,11 +268,9 @@ export function LiveDesk({
         </div>
       )}
 
-      {/* ---------------- PRIMARY READING STAGE ---------------- */}
+      {/* ---------------- FULL-WIDTH READING STAGE ---------------- */}
       {loading ? (
-        <div className="shorts-deck">
-          <div className="skeleton" style={{ height: 420, borderRadius: 18 }} />
-        </div>
+        <div className="skeleton" style={{ height: 460, borderRadius: 18, width: '100%' }} />
       ) : items.length === 0 ? (
         <div className="empty">
           <h3>No dispatches match these filters</h3>
@@ -304,22 +296,24 @@ export function LiveDesk({
           onNeedMore={() => applyFilter({ size: Math.min(60, pageSize + 16) })}
         />
       ) : (
-        <div className="scroll-feed-col">
-          {items.map((a, idx) => (
-            <div
-              key={a.id}
-              className="scroll-card-enter"
-              style={{ animationDelay: `${Math.min(idx, 6) * 35}ms` }}
-            >
-              <ArticleCard
-                article={a}
-                isRead={Boolean(a.isRead)}
-                isBookmarked={Boolean(a.isBookmarked)}
-                queue={items}
-                index={idx}
-              />
-            </div>
-          ))}
+        <div className="scroll-feed-wrap">
+          <div className="scroll-feed-grid">
+            {items.map((a, idx) => (
+              <div
+                key={a.id}
+                className="scroll-card-enter"
+                style={{ animationDelay: `${Math.min(idx, 8) * 30}ms` }}
+              >
+                <ArticleCard
+                  article={a}
+                  isRead={Boolean(a.isRead)}
+                  isBookmarked={Boolean(a.isBookmarked)}
+                  queue={items}
+                  index={idx}
+                />
+              </div>
+            ))}
+          </div>
 
           {items.length < total && (
             <div className="flex justify-between items-center pt-2">

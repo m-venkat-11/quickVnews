@@ -131,18 +131,17 @@ button { font-family: inherit; }
 
 .shell-main {
   width: 100%;
-  max-width: 1140px;
-  margin: 0 auto;
+  max-width: none;
   min-width: 0;
-  padding: 24px 32px 92px;
+  padding: 16px 22px 68px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
 }
 
 @media (max-width: 980px) {
   .shell { grid-template-columns: 1fr; }
-  .shell-main { padding: 16px 16px calc(var(--bottomnav-h) + 32px); gap: 18px; }
+  .shell-main { padding: 10px 10px calc(var(--bottomnav-h) + 18px); gap: 12px; }
 }
 
 /* ---------------- Sidebar & Mobile Drawer ---------------- */
@@ -1342,46 +1341,37 @@ button { font-family: inherit; }
   gap: 4px;
 }
 
-/* ---------------- Decluttered Desk Controls & Mode Pill ---------------- */
+/* ---------------- Unified Full-Width Controls & Scroll Grid ---------------- */
 
 .desk-clean {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+  width: 100%;
 }
-.desk-toprow {
+
+.desk-controls-bar {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 18px;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
 }
-.desk-date-kicker {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--amber);
-  margin-bottom: 4px;
-}
-.desk-clean-title {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(24px, 3vw, 32px);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-}
-.desk-toprow-actions {
+
+.desk-meta-end {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex: none;
+}
+
+.desk-date-chip {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .mode-pill {
+  flex: none;
   display: inline-flex;
   align-items: center;
   background: var(--panel-2);
@@ -1391,8 +1381,8 @@ button { font-family: inherit; }
   gap: 3px;
 }
 .mode-pill button {
-  height: 30px;
-  padding: 0 12px;
+  height: 29px;
+  padding: 0 11px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -1401,39 +1391,40 @@ button { font-family: inherit; }
   font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
+  transition: background 0.16s ease, color 0.16s ease;
 }
 .mode-pill button:hover { color: var(--text); }
 .mode-pill button.active {
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 32%, transparent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .topic-strip {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 2px;
 }
 .topic-strip::-webkit-scrollbar { display: none; }
 
 .topic-pill {
-  height: 32px;
-  padding: 0 14px;
+  height: 31px;
+  padding: 0 13px;
   border-radius: 999px;
   border: 1px solid var(--line-soft);
   background: var(--panel);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
 }
 .topic-pill:hover {
   border-color: var(--line);
@@ -1470,33 +1461,44 @@ button { font-family: inherit; }
   margin: 4px 2px;
 }
 
-/* ---------------- Clean Calm Scroll Feed ---------------- */
+/* ---------------- Full-Width Responsive Scroll Feed ---------------- */
 
-.scroll-feed-col {
-  max-width: 760px;
-  width: 100%;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.scroll-card-enter {
-  animation: cardReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes cardReveal {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: none; }
-}
-
-/* ---------------- BriefShorts 3D Stacked Swipe Deck ---------------- */
-
-.shorts-deck {
-  max-width: 680px;
-  width: 100%;
-  margin: 4px auto 0;
+.scroll-feed-wrap {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  width: 100%;
+}
+.scroll-feed-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.scroll-card-enter {
+  display: flex;
+  animation: cardReveal 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.scroll-card-enter > .card { width: 100%; }
+@keyframes cardReveal {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------------- Full-Screen Split Swipe Workspace ---------------- */
+
+.shorts-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 16px;
+  width: 100%;
+  align-items: stretch;
+}
+.shorts-main-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .shorts-progress {
   display: flex;
@@ -1519,100 +1521,102 @@ button { font-family: inherit; }
 
 .shorts-stage {
   position: relative;
-  padding-bottom: 18px;
   touch-action: pan-y;
 }
-.shorts-depth-2 {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: 0;
-  top: 22px;
-  background: var(--panel-2);
-  border: 1px solid var(--line-soft);
-  border-radius: 20px;
-  opacity: 0.45;
-  pointer-events: none;
-}
-.shorts-depth-1 {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 8px;
-  top: 12px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  display: flex;
-  align-items: flex-end;
-  padding: 8px 18px;
-  opacity: 0.78;
-  box-shadow: var(--shadow);
-  pointer-events: none;
-}
-.shorts-depth-1 span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
-.shorts-card {
-  position: relative;
-  z-index: 2;
+.shorts-split-card {
+  display: grid;
+  grid-template-columns: 42% 58%;
+  min-height: 460px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: 18px;
   overflow: hidden;
   box-shadow: var(--shadow), var(--card-highlight);
   will-change: transform, opacity;
 }
 .deck-enter-next {
-  animation: deckNextIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: deckNextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .deck-enter-prev {
-  animation: deckPrevIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: deckPrevIn 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes deckNextIn {
-  from { opacity: 0.35; transform: translateY(22px) scale(0.97); }
+  from { opacity: 0.4; transform: translateX(24px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes deckPrevIn {
-  from { opacity: 0.35; transform: translateY(-22px) scale(0.97); }
+  from { opacity: 0.4; transform: translateX(-24px); }
   to { opacity: 1; transform: none; }
 }
 
 .shorts-visual {
   position: relative;
-  height: 128px;
+  min-height: 360px;
   overflow: hidden;
-  border-bottom: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
   cursor: pointer;
 }
 .shorts-visual-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: 50% 22%;
   display: block;
   transition: transform 0.4s ease;
 }
 .shorts-visual:hover .shorts-visual-img {
   transform: scale(1.03);
 }
+.shorts-visual-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0.32;
+  font-size: 13px;
+  letter-spacing: 0.22em;
+}
 .shorts-visual-overlay {
   position: absolute;
   inset: 0;
-  padding: 12px 18px;
+  padding: 14px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  background: linear-gradient(180deg, rgba(10, 12, 18, 0.45) 0%, transparent 65%);
+  gap: 8px;
+  background: linear-gradient(180deg, rgba(10, 12, 18, 0.48) 0%, transparent 45%);
 }
+.scrim-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(11, 13, 19, 0.86);
+  backdrop-filter: blur(8px);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.scrim-pill.pri-critical { color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); }
+.scrim-pill.pri-high { color: #fcd34d; border-color: rgba(251, 191, 36, 0.45); }
+.scrim-pill.gs { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.45); }
 
-.shorts-body {
-  padding: 18px 22px 16px;
+.shorts-content-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  justify-content: space-between;
+  min-width: 0;
+}
+.shorts-body {
+  padding: 22px 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
   cursor: pointer;
 }
 .shorts-meta-row {
@@ -1624,7 +1628,7 @@ button { font-family: inherit; }
 .shorts-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(20px, 2.5vw, 25px);
+  font-size: clamp(20px, 2.2vw, 26px);
   line-height: 1.24;
   letter-spacing: -0.015em;
 }
@@ -1633,7 +1637,7 @@ button { font-family: inherit; }
 .shorts-summary {
   margin: 0;
   font-size: 15px;
-  line-height: 1.64;
+  line-height: 1.65;
   color: var(--text-2);
 }
 .shorts-bullets {
@@ -1668,7 +1672,7 @@ button { font-family: inherit; }
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 12px 20px;
+  padding: 12px 22px;
   background: color-mix(in srgb, var(--panel-2) 65%, transparent);
   border-top: 1px solid var(--line-soft);
 }
@@ -1683,6 +1687,81 @@ button { font-family: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* Desktop Integrated Queue Column */
+.shorts-queue {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 540px;
+  box-shadow: var(--card-highlight);
+}
+.sq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
+}
+.sq-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.sq-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--line-soft);
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.sq-item:last-child { border-bottom: none; }
+.sq-item:hover { background: var(--panel-2); }
+.sq-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sq-item-title {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.38;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sq-item:hover .sq-item-title { color: var(--accent); }
+
+@media (max-width: 1180px) {
+  .shorts-workspace { grid-template-columns: 1fr; }
+  .shorts-queue { display: none; }
+}
+@media (max-width: 860px) {
+  .shorts-split-card {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .shorts-visual {
+    height: 220px;
+    min-height: 220px;
+    border-right: none;
+    border-bottom: 1px solid var(--line-soft);
+  }
 }
 
 /* ---------------- Instant Story Reader Drawer / Sheet ---------------- */
@@ -1907,12 +1986,20 @@ button { font-family: inherit; }
     padding-bottom: 2px;
   }
   .stream-controls .chips::-webkit-scrollbar { display: none; }
-  .shorts-visual { height: 96px; }
+  .desk-controls-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .desk-controls-bar .mode-pill { order: 1; }
+  .desk-controls-bar .desk-meta-end { order: 2; margin-left: auto; }
+  .desk-controls-bar .topic-strip { order: 3; flex: 1 0 100%; }
+  .desk-date-chip { display: none; }
+  .scroll-feed-grid { grid-template-columns: 1fr; }
+  .shorts-visual { height: 205px; min-height: 205px; }
   .shorts-body { padding: 15px 16px 14px; gap: 10px; }
   .shorts-actions { padding: 10px 14px; }
-  .shorts-card { border-radius: 16px; }
+  .shorts-split-card { border-radius: 14px; }
   .shorts-nav-bar .shorts-hint { display: none; }
-  .desk-clean-title { font-size: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

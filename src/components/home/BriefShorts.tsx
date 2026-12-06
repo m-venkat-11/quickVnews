@@ -28,8 +28,9 @@ const VISUAL_TONES: Record<string, { a: string; b: string; label: string }> = {
 };
 
 /**
- * Tactile Inshorts / Way2News-style stacked card deck with drag physics,
- * wheel/keyboard navigation, background image preloading, and directional transitions.
+ * Full-screen responsive Swipe Deck:
+ * - Desktop: Full-width editorial split stage (Hero Visual + Story Briefing on the left, clickable Up Next Wire on the right).
+ * - Mobile: Full-viewport edge-to-edge swipe card with uncropped cover photo (`object-position: center 20%`).
  */
 export function BriefShorts({
   articles,
@@ -59,9 +60,9 @@ export function BriefShorts({
   }, [articles.length]);
 
   const goTo = useCallback(
-    (nextIdx: number, dir: 'next' | 'prev') => {
+    (nextIdx: number, dir?: 'next' | 'prev') => {
       if (nextIdx < 0 || nextIdx >= articles.length || nextIdx === idx) return;
-      setAnimDir(dir);
+      setAnimDir(dir ?? (nextIdx > idx ? 'next' : 'prev'));
       setAnimKey((k) => k + 1);
       setIdx(nextIdx);
       if (hasMore && onNeedMore && nextIdx >= articles.length - 3) {
@@ -73,16 +74,12 @@ export function BriefShorts({
 
   const step = useCallback(
     (delta: number) => {
-      if (delta > 0) {
-        if (idx + 1 < articles.length) goTo(idx + 1, 'next');
-      } else if (delta < 0 && idx > 0) {
-        goTo(idx - 1, 'prev');
-      }
+      if (delta > 0 && idx + 1 < articles.length) goTo(idx + 1, 'next');
+      else if (delta < 0 && idx > 0) goTo(idx - 1, 'prev');
     },
     [idx, articles.length, goTo]
   );
 
-  // Keyboard navigation
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -103,9 +100,8 @@ export function BriefShorts({
     return () => window.removeEventListener('keydown', onKey);
   }, [idx, articles.length, step]);
 
-  // Prefetch og:image thumbnails for current and next card smoothly
   useEffect(() => {
-    const candidates = [articles[idx], articles[idx + 1]].filter(Boolean) as Article[];
+    const candidates = [articles[idx], articles[idx + 1], articles[idx + 2]].filter(Boolean) as Article[];
     for (const item of candidates) {
       if (!item.source_url || loadedUrls.current.has(item.source_url)) continue;
       loadedUrls.current.add(item.source_url);
@@ -123,7 +119,6 @@ export function BriefShorts({
   if (articles.length === 0) return null;
 
   const current = articles[idx] ?? articles[0];
-  const nextOne = articles[idx + 1];
   const cat = CATEGORY_BY_SLUG[current.category];
   const tone = VISUAL_TONES[current.category] ?? VISUAL_TONES.world;
   const coverUrl = images[current.id];
@@ -138,204 +133,240 @@ export function BriefShorts({
   const href = articleHref(current);
   const progress = Math.round(((idx + 1) / articles.length) * 100);
 
+  // Build upcoming queue slice wrapping smoothly so desktop sidebar is always populated
+  const queueItems = articles
+    .map((a, i) => ({ article: a, index: i }))
+    .filter(({ index }) => index !== idx)
+    .slice(0, 8);
+
   return (
-    <div className="shorts-deck">
-      {/* Slim progress + swipe indicator */}
-      <div className="shorts-progress">
-        <div className="shorts-progress-track">
-          <div className="shorts-progress-fill" style={{ width: `${progress}%` }} />
-        </div>
-        <span className="mono tiny muted">
-          {idx + 1} / {articles.length}
-        </span>
-      </div>
-
-      {/* Stacked 3D stage with live horizontal drag + wheel flip */}
-      <div
-        className="shorts-stage"
-        onWheel={(e) => {
-          const now = Date.now();
-          if (now - wheelLock.current < 480) return;
-          if (Math.abs(e.deltaY) < 28) return;
-          if (e.deltaY > 0 && idx + 1 < articles.length) {
-            e.preventDefault();
-            wheelLock.current = now;
-            step(1);
-          } else if (e.deltaY < 0 && idx > 0) {
-            e.preventDefault();
-            wheelLock.current = now;
-            step(-1);
-          }
-        }}
-        onTouchStart={(e) => {
-          const target = e.target as HTMLElement | null;
-          if (target?.closest('button, a')) return;
-          const t = e.touches[0];
-          if (t) {
-            touchStart.current = { x: t.clientX, y: t.clientY };
-            setDragging(false);
-          }
-        }}
-        onTouchMove={(e) => {
-          const start = touchStart.current;
-          const t = e.touches[0];
-          if (!start || !t) return;
-          const dx = t.clientX - start.x;
-          const dy = t.clientY - start.y;
-          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.1) {
-            setDragging(true);
-            setDragX(dx * 0.85);
-          }
-        }}
-        onTouchEnd={() => {
-          const offset = dragX;
-          touchStart.current = null;
-          setDragging(false);
-          setDragX(0);
-          if (offset < -55) step(1);
-          else if (offset > 55) step(-1);
-        }}
-      >
-        {idx + 2 < articles.length && <div className="shorts-depth-2" aria-hidden="true" />}
-        {nextOne && (
-          <div className="shorts-depth-1" aria-hidden="true">
-            <span className="tiny muted">Up next: {cleanNewsText(nextOne.title)}</span>
+    <div className="shorts-workspace">
+      <div className="shorts-main-col">
+        <div className="shorts-progress">
+          <div className="shorts-progress-track">
+            <div className="shorts-progress-fill" style={{ width: `${progress}%` }} />
           </div>
-        )}
+          <span className="mono tiny muted">
+            {idx + 1} / {articles.length}
+          </span>
+        </div>
 
-        <article
-          key={`${current.id}-${animKey}`}
-          className={`shorts-card deck-enter-${animDir}`}
-          style={{
-            transform: dragX !== 0 ? `translate3d(${dragX}px, 0, 0) rotate(${dragX * 0.025}deg)` : undefined,
-            transition: dragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease',
-            opacity: dragging ? Math.max(0.6, 1 - Math.abs(dragX) / 420) : 1,
+        <div
+          className="shorts-stage"
+          onWheel={(e) => {
+            const now = Date.now();
+            if (now - wheelLock.current < 480) return;
+            if (Math.abs(e.deltaY) < 28) return;
+            if (e.deltaY > 0 && idx + 1 < articles.length) {
+              e.preventDefault();
+              wheelLock.current = now;
+              step(1);
+            } else if (e.deltaY < 0 && idx > 0) {
+              e.preventDefault();
+              wheelLock.current = now;
+              step(-1);
+            }
+          }}
+          onTouchStart={(e) => {
+            const target = e.target as HTMLElement | null;
+            if (target?.closest('button, a')) return;
+            const t = e.touches[0];
+            if (t) {
+              touchStart.current = { x: t.clientX, y: t.clientY };
+              setDragging(false);
+            }
+          }}
+          onTouchMove={(e) => {
+            const start = touchStart.current;
+            const t = e.touches[0];
+            if (!start || !t) return;
+            const dx = t.clientX - start.x;
+            const dy = t.clientY - start.y;
+            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+              setDragging(true);
+              setDragX(dx * 0.85);
+            }
+          }}
+          onTouchEnd={() => {
+            const offset = dragX;
+            touchStart.current = null;
+            setDragging(false);
+            setDragX(0);
+            if (offset < -55) step(1);
+            else if (offset > 55) step(-1);
           }}
         >
-          {/* Ambient Category Visual / Live Cover Photo */}
-          <div
-            className="shorts-visual"
+          <article
+            key={`${current.id}-${animKey}`}
+            className={`shorts-split-card deck-enter-${animDir}`}
             style={{
-              background: `linear-gradient(135deg, color-mix(in srgb, ${tone.a} 28%, var(--panel-2)), color-mix(in srgb, ${tone.b} 45%, var(--bg-2)))`,
+              transform: dragX !== 0 ? `translate3d(${dragX}px, 0, 0) rotate(${dragX * 0.02}deg)` : undefined,
+              transition: dragging ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease',
+              opacity: dragging ? Math.max(0.65, 1 - Math.abs(dragX) / 420) : 1,
             }}
-            onClick={() => openArticle(current, articles, idx)}
           >
-            {coverUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={coverUrl}
-                alt=""
-                className="shorts-visual-img"
-                onError={() => setImages((prev) => ({ ...prev, [current.id]: null }))}
-              />
-            ) : null}
-            <div className="shorts-visual-overlay">
-              <span className="tag" style={{ background: 'rgba(11,13,17,0.68)', color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }}>
-                {cat?.short || cat?.label || tone.label}
-              </span>
-              <div className="flex items-center gap-2">
-                <span className={`badge ${current.priority.toLowerCase()}`}>{current.priority}</span>
-                {current.gs_paper && <span className="badge gs">{current.gs_paper}</span>}
+            {/* Uncropped responsive visual frame */}
+            <div
+              className="shorts-visual"
+              style={{
+                background: `linear-gradient(145deg, color-mix(in srgb, ${tone.a} 32%, var(--panel-2)), color-mix(in srgb, ${tone.b} 50%, var(--bg-2)))`,
+              }}
+              onClick={() => openArticle(current, articles, idx)}
+            >
+              {coverUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={coverUrl}
+                  alt=""
+                  className="shorts-visual-img"
+                  onError={() => setImages((prev) => ({ ...prev, [current.id]: null }))}
+                />
+              ) : (
+                <div className="shorts-visual-fallback" aria-hidden="true">
+                  <span className="mono">{tone.label}</span>
+                </div>
+              )}
+              <div className="shorts-visual-overlay">
+                <span className="scrim-pill">{cat?.short || cat?.label || tone.label}</span>
+                <div className="flex items-center gap-2">
+                  <span className={`scrim-pill pri-${current.priority.toLowerCase()}`}>{current.priority}</span>
+                  {current.gs_paper && <span className="scrim-pill gs">{current.gs_paper}</span>}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="shorts-body" onClick={(e) => {
-            const target = e.target as HTMLElement | null;
-            if (target?.closest('a, button')) return;
-            openArticle(current, articles, idx);
-          }}>
-            <div className="shorts-meta-row">
-              <span className="mono tiny muted">{current.source_name.replace(/ \(sample\)$/, '')}</span>
-              <span className="dotsep">·</span>
-              <span className="mono tiny muted">{relTime(current.published_at)}</span>
-              {current.region && current.region !== 'India' && (
-                <>
-                  <span className="dotsep">·</span>
-                  <span className="tiny muted">{current.region}</span>
-                </>
-              )}
-            </div>
-
-            <h3 className="shorts-title">
-              <Link
-                href={href}
+            {/* Editorial Content Column */}
+            <div className="shorts-content-col">
+              <div
+                className="shorts-body"
                 onClick={(e) => {
-                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                    e.preventDefault();
-                    openArticle(current, articles, idx);
-                  }
+                  const target = e.target as HTMLElement | null;
+                  if (target?.closest('a, button')) return;
+                  openArticle(current, articles, idx);
                 }}
               >
-                {title}
-              </Link>
-            </h3>
+                <div className="shorts-meta-row">
+                  <span className="mono tiny" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                    {current.source_name.replace(/ \(sample\)$/, '')}
+                  </span>
+                  <span className="dotsep">·</span>
+                  <span className="mono tiny muted">{relTime(current.published_at)}</span>
+                  {current.region && current.region !== 'India' && (
+                    <>
+                      <span className="dotsep">·</span>
+                      <span className="tiny muted">{current.region}</span>
+                    </>
+                  )}
+                </div>
 
-            <p className="shorts-summary">{brief}</p>
+                <h2 className="shorts-title">
+                  <Link
+                    href={href}
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                        e.preventDefault();
+                        openArticle(current, articles, idx);
+                      }
+                    }}
+                  >
+                    {title}
+                  </Link>
+                </h2>
 
-            {bullets.length > 0 && (
-              <ul className="shorts-bullets">
-                {bullets.map((b, i) => (
-                  <li key={i}>{b}</li>
-                ))}
-              </ul>
-            )}
+                <p className="shorts-summary">{brief}</p>
 
-            {lens && (
-              <div className="shorts-lens">
-                <span className="cw-label">LENS</span>
-                <span>{lens}</span>
+                {bullets.length > 0 && (
+                  <ul className="shorts-bullets">
+                    {bullets.map((b, i) => (
+                      <li key={i}>{b}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {lens && (
+                  <div className="shorts-lens">
+                    <span className="cw-label">LENS</span>
+                    <span>{lens}</span>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          <div className="shorts-actions">
-            <div className="shorts-actions-left">
-              <BookmarkButton itemId={current.id} initial={savedIds.has(current.id)} size="lg" />
-              <ShareButton title={title} url={href} summary={brief} />
+              <div className="shorts-actions">
+                <div className="shorts-actions-left">
+                  <BookmarkButton itemId={current.id} initial={savedIds.has(current.id)} size="lg" />
+                  <ShareButton title={title} url={href} summary={brief} />
+                </div>
+                <div className="shorts-actions-right">
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => openArticle(current, articles, idx)}
+                  >
+                    <Icon name="book" size={14} />
+                    <span>Read Story</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => (idx + 1 < articles.length ? step(1) : goTo(0, 'prev'))}
+                  >
+                    <span>{idx + 1 < articles.length ? 'Next Story' : 'Restart'}</span>
+                    <Icon name="chevron-right" size={14} />
+                  </button>
+                </div>
+              </div>
             </div>
-            <div className="shorts-actions-right">
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => openArticle(current, articles, idx)}
-              >
-                <Icon name="book" size={14} />
-                <span>Full Story</span>
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => (idx + 1 < articles.length ? step(1) : goTo(0, 'prev'))}
-              >
-                <span>{idx + 1 < articles.length ? 'Next' : 'Start Over'}</span>
-                <Icon name="chevron-right" size={14} />
-              </button>
-            </div>
-          </div>
-        </article>
+          </article>
+        </div>
+
+        <div className="shorts-nav-bar">
+          <button type="button" className="btn ghost" onClick={() => step(-1)} disabled={idx === 0}>
+            ‹ Previous
+          </button>
+          <span className="tiny muted shorts-hint">Swipe, scroll wheel, or press ← / →</span>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => step(1)}
+            disabled={idx >= articles.length - 1}
+          >
+            Next ›
+          </button>
+        </div>
       </div>
 
-      {/* Bottom Gesture & Pager Dock */}
-      <div className="shorts-nav-bar">
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={() => step(-1)}
-          disabled={idx === 0}
-        >
-          ‹ Previous
-        </button>
-        <span className="tiny muted shorts-hint">Swipe, scroll wheel, or use ← / →</span>
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={() => step(1)}
-          disabled={idx >= articles.length - 1}
-        >
-          Next ›
-        </button>
-      </div>
+      {/* Desktop Integrated Queue Column — eliminates empty dark space cleanly */}
+      <aside className="shorts-queue" aria-label="Upcoming briefings">
+        <div className="sq-head">
+          <span className="mono tiny" style={{ letterSpacing: '0.14em', fontWeight: 700, color: 'var(--muted)' }}>
+            UP NEXT IN WIRE
+          </span>
+          <span className="mono tiny muted">{articles.length} loaded</span>
+        </div>
+        <div className="sq-list">
+          {queueItems.map(({ article: item, index: itemIdx }) => {
+            const itemCat = CATEGORY_BY_SLUG[item.category];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="sq-item"
+                onClick={() => goTo(itemIdx)}
+              >
+                <div className="sq-item-meta">
+                  <span className="tag" style={{ fontSize: 10, padding: '1px 6px' }}>
+                    {itemCat?.short ?? item.category}
+                  </span>
+                  <span className="mono tiny muted">{relTime(item.published_at)}</span>
+                </div>
+                <div className="sq-item-title">
+                  {cleanNewsText(item.title.replace(/^Sample briefing\s*[—-]\s*/i, ''))}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </aside>
     </div>
   );
 }
