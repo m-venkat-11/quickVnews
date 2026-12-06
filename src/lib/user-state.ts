@@ -1,11 +1,14 @@
 import {
-  getBookmarks, getBookmarkedIdSet, getPrefs, setPrefs, syncBookmarksFromList,
+  getAllReviews, getBookmarks, getBookmarkedIdSet, getPrefs, getReadIds, setPrefs,
+  syncBookmarksFromList, syncReadHistoryFromList, syncReviewsFromList,
 } from '@/lib/db/queries';
-import { getSessionUserId, readBookmarksCookie, readPrefsCookie } from '@/lib/session';
+import {
+  getSessionUserId, readBookmarksCookie, readHistoryCookie, readPrefsCookie, readReviewsCookie,
+} from '@/lib/session';
 
 /**
- * Resolves user preferences & bookmark hydration across both local SQLite and
- * ephemeral multi-Lambda Vercel environments using browser cookies as mirror.
+ * Resolves user preferences, bookmarks, SM-2 review schedules, and reading history
+ * across both local SQLite and ephemeral multi-Lambda Vercel deployments via cookies.
  */
 export async function getActiveUserContext() {
   const userId = await getSessionUserId();
@@ -20,6 +23,16 @@ export async function getActiveUserContext() {
   const cookieBookmarks = await readBookmarksCookie();
   if (cookieBookmarks.length > 0 && getBookmarks(userId).length === 0) {
     syncBookmarksFromList(userId, cookieBookmarks);
+  }
+
+  const cookieReviews = await readReviewsCookie();
+  if (cookieReviews.length > 0 && getAllReviews(userId).length === 0) {
+    syncReviewsFromList(userId, cookieReviews);
+  }
+
+  const cookieHistory = await readHistoryCookie();
+  if (cookieHistory.length > 0 && getReadIds(userId).size === 0) {
+    syncReadHistoryFromList(userId, cookieHistory);
   }
 
   return {

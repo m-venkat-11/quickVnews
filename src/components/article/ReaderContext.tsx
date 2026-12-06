@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -14,9 +15,13 @@ import type { Article } from '@/lib/types';
 import { CATEGORY_BY_SLUG } from '@/lib/config';
 import { relTime } from '@/lib/utils/time';
 import { cleanNewsText } from '@/lib/utils/text';
+import { articleHref } from '@/lib/utils/links';
 import { Icon } from '@/components/icons';
 import { BookmarkButton } from '@/components/article/BookmarkButton';
+import { ReviewButton } from '@/components/article/ReviewButton';
 import { ShareButton } from '@/components/article/ShareButton';
+
+export { articleHref };
 
 interface ExtractedPayload {
   ok: boolean;
@@ -49,19 +54,14 @@ export function useReader(): ReaderContextValue {
   return ctx;
 }
 
-export function articleHref(article: Pick<Article, 'id' | 'source_url' | 'title' | 'source_name'>): string {
-  const params = new URLSearchParams();
-  if (article.source_url) params.set('u', article.source_url);
-  if (article.title) params.set('t', article.title);
-  if (article.source_name) params.set('s', article.source_name);
-  return `/article/${article.id}?${params.toString()}`;
-}
-
 export function ReaderProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ReaderState>({ article: null, queue: [], index: 0 });
   const [extracted, setExtracted] = useState<ExtractedPayload | null>(null);
   const [loadingExt, setLoadingExt] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [savedFlag, setSavedFlag] = useState(false);
+  const [reviewFlag, setReviewFlag] = useState(false);
+  const readLoggedRef = useRef(new Set<string>());
 
   const openArticle = useCallback((article: Article, queue?: Article[], index?: number) => {
     const list = queue && queue.length > 0 ? queue : [article];
@@ -90,10 +90,11 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // Load full publisher text lazily whenever the drawer switches articles
+  // Load full publisher text, user bookmark/review status, and record study read activity
   useEffect(() => {
-    const targetUrl = state.article?.source_url;
-    if (!targetUrl) {
+    const activeArt = state.article;
+    const targetUrl = activeArt?.source_url;
+    if (!activeArt || !targetUrl) {
       setExtracted(null);
       setLoadingExt(false);
       return;
@@ -102,6 +103,27 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
     const ctrl = new AbortController();
     setLoadingExt(true);
     setExtracted(null);
+    setSavedFlag(false);
+    setReviewFlag(false);
+
+    if (!readLoggedRef.current.has(activeArt.id)) {
+      readLoggedRef.current.add(activeArt.id);
+      fetch('/api/reading', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ articleId: activeArt.id, timeSpentMs: 3000 }),
+      }).catch(() => {});
+    }
+
+    fetch(`/api/article/${encodeURIComponent(activeArt.id)}?u=${encodeURIComponent(targetUrl)}&t=${encodeURIComponent(activeArt.title)}`, { signal: ctrl.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<{ article?: { isBookmarked?: boolean; inReview?: boolean } }>) : null))
+      .then((meta) => {
+        if (!ctrl.signal.aborted && meta?.article) {
+          setSavedFlag(Boolean(meta.article.isBookmarked));
+          setReviewFlag(Boolean(meta.article.inReview));
+        }
+      })
+      .catch(() => {});
 
     fetch(`/api/read-source?url=${encodeURIComponent(targetUrl)}`, { signal: ctrl.signal })
       .then((res) => (res.ok ? (res.json() as Promise<ExtractedPayload>) : null))
@@ -315,7 +337,8 @@ export function ReaderProvider({ children }: { children: ReactNode }) {
 
             <footer className="reader-foot">
               <div className="reader-foot-left">
-                <BookmarkButton itemId={a.id} size="lg" />
+                <BookmarkButton itemId={a.id} initial={savedFlag} size="lg" />
+                <ReviewButton itemId={a.id} initial={reviewFlag} />
                 <ShareButton title={title} url={href} summary={leadBrief} />
               </div>
               <div className="reader-foot-right">

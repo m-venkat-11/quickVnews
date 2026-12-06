@@ -111,4 +111,85 @@ export async function writeBookmarksCookie(items: { item_type: string; item_id: 
   }
 }
 
+export interface CookieReview {
+  t: string;
+  id: string;
+  ef: number;
+  int: number;
+  rep: number;
+  next: string;
+  q?: number | null;
+}
+
+const REV_COOKIE = 'meridian_rev';
+const READ_COOKIE = 'meridian_read';
+
+export async function readReviewsCookie(): Promise<CookieReview[]> {
+  try {
+    const raw = (await cookies()).get(REV_COOKIE)?.value;
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x) => x && typeof x.id === 'string' && typeof x.t === 'string' && typeof x.next === 'string')
+      .slice(0, 50);
+  } catch {
+    return [];
+  }
+}
+
+export async function writeReviewsCookie(
+  items: { item_type: string; item_id: string; ease_factor: number; interval_days: number; repetitions: number; next_review: string; last_quality?: number | null }[]
+): Promise<void> {
+  try {
+    const compact: CookieReview[] = items.slice(0, 50).map((r) => ({
+      t: r.item_type,
+      id: r.item_id,
+      ef: Number(r.ease_factor.toFixed(2)),
+      int: r.interval_days,
+      rep: r.repetitions,
+      next: r.next_review,
+      q: r.last_quality ?? null,
+    }));
+    (await cookies()).set(REV_COOKIE, JSON.stringify(compact), {
+      httpOnly: false,
+      sameSite: 'lax',
+      maxAge: MAX_AGE,
+      path: '/',
+    });
+  } catch {
+    // Ignore in read-only context
+  }
+}
+
+export interface CookieReadItem {
+  id: string;
+  at: string;
+}
+
+export async function readHistoryCookie(): Promise<CookieReadItem[]> {
+  try {
+    const raw = (await cookies()).get(READ_COOKIE)?.value;
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((x) => x && typeof x.id === 'string' && typeof x.at === 'string').slice(0, 80);
+  } catch {
+    return [];
+  }
+}
+
+export async function writeHistoryCookie(items: CookieReadItem[]): Promise<void> {
+  try {
+    (await cookies()).set(READ_COOKIE, JSON.stringify(items.slice(0, 80)), {
+      httpOnly: false,
+      sameSite: 'lax',
+      maxAge: MAX_AGE,
+      path: '/',
+    });
+  } catch {
+    // Ignore in read-only context
+  }
+}
+
 export const SESSION_COOKIE = COOKIE;

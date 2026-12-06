@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArticleCard } from '@/components/article/ArticleCard';
+import { FactCard } from '@/components/facts/FactCard';
+import { StudyTabs } from '@/components/study/StudyTabs';
 import { Icon } from '@/components/icons';
-import { bookmarkedArticles, allFacts, readingStats, getReadIds, reviewStats } from '@/lib/db/queries';
+import { bookmarkedArticles, allFacts, readingStats, getReadIds, reviewStats, getAllReviews } from '@/lib/db/queries';
 import { getActiveUserContext } from '@/lib/user-state';
 import { ensureLiveReady } from '@/lib/news/coldstart';
 
@@ -19,9 +21,12 @@ export default async function BookmarksPage() {
   const readStats = readingStats(userId);
   const readIds = getReadIds(userId);
   const revStats = reviewStats(userId);
+  const reviewSet = new Set(getAllReviews(userId).map((r) => r.item_id));
 
   return (
     <>
+      <StudyTabs active="bookmarks" />
+
       <header className="panel">
         <div className="section-head" style={{ marginBottom: 4 }}>
           <h2>
@@ -78,7 +83,10 @@ export default async function BookmarksPage() {
         <div className="empty">
           <h3>No saved dispatches yet</h3>
           <p>Bookmark any article, concept capsule, or tool to collect it here for structured revision.</p>
-          <Link className="btn ghost mt-2" href="/">Browse Command Desk</Link>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <Link className="btn primary" href="/">Browse Stories</Link>
+            <Link className="btn ghost" href="/facts">Explore Capsules</Link>
+          </div>
         </div>
       ) : (
         <>
@@ -89,8 +97,15 @@ export default async function BookmarksPage() {
                 <Link className="sh-link" href="/revision">Launch Revision →</Link>
               </div>
               <div className="grid-cards cols-2">
-                {savedArticles.map((a) => (
-                  <ArticleCard key={a.id} article={a} isRead={readIds.has(a.id)} isBookmarked />
+                {savedArticles.map((a, idx) => (
+                  <ArticleCard
+                    key={a.id}
+                    article={a}
+                    isRead={readIds.has(a.id)}
+                    isBookmarked
+                    queue={savedArticles}
+                    index={idx}
+                  />
                 ))}
               </div>
             </section>
@@ -101,14 +116,14 @@ export default async function BookmarksPage() {
               <div className="section-head"><h2 id="bf-h" style={{ fontSize: 15 }}>Saved Capsules &amp; Tools</h2></div>
               <div className="grid-cards cols-3">
                 {savedFacts.map((f) => (
-                  <div key={f.id} className="card">
-                    <div className="card-top">
-                      <span className="badge gs">{f.kind.toUpperCase()}</span>
-                      {f.category && <span className="tag">{f.category}</span>}
-                    </div>
-                    <h3 className="card-title" style={{ fontSize: 14 }}>{f.title}</h3>
-                    <p className="card-summary">{f.body}</p>
-                  </div>
+                  <FactCard
+                    key={f.id}
+                    variant={f.kind}
+                    item={f}
+                    compact
+                    isBookmarked
+                    inReview={reviewSet.has(f.id)}
+                  />
                 ))}
               </div>
             </section>

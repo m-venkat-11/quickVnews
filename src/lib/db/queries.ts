@@ -644,6 +644,21 @@ export function getReadIds(userId: string): Set<string> {
   return new Set(rows.map((r) => r.article_id));
 }
 
+export function getReadHistoryCompact(userId: string): { id: string; at: string }[] {
+  return db()
+    .prepare('SELECT article_id AS id, read_at AS at FROM read_history WHERE user_id = ? ORDER BY read_at DESC LIMIT 80')
+    .all(userId) as { id: string; at: string }[];
+}
+
+export function syncReadHistoryFromList(userId: string, items: { id: string; at: string }[]): void {
+  const ins = db().prepare(
+    `INSERT INTO read_history (user_id, article_id, read_at) VALUES (?, ?, ?) ON CONFLICT(user_id, article_id) DO NOTHING`
+  );
+  for (const item of items) {
+    ins.run(userId, item.id, item.at);
+  }
+}
+
 export function isRead(userId: string, articleId: string): boolean {
   return Boolean(db().prepare('SELECT 1 FROM read_history WHERE user_id = ? AND article_id = ?')
     .get(userId, articleId));
@@ -731,15 +746,31 @@ export function removeFromReview(userId: string, itemType: string, itemId: strin
   ).run(userId, itemType, itemId);
 }
 
-export function processReview(userId: string, itemType: string, itemId: string, quality: number): void {
+export function syncReviewsFromList(
+  userId: string,
+  items: { t: string; id: string; ef: number; int: number; rep: number; next: string; q?: number | null }[]
+): void {
+  const ins = db().prepare(
+    `INSERT INTO review_schedule (user_id, item_type, item_id, ease_factor, interval_days, repetitions, next_review, last_quality)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, item_type, item_id) DO NOTHING`
+  );
+  for (const r of items) {
+    ins.run(userId, r.t, r.id, r.ef ?? 2.5, r.int ?? 1, r.rep ?? 0, r.next, r.q ?? null);
+  }
+}
+
+export function processReview(userId: string, itemType: string, itemId: string, quality: number): ReviewItem {
   const d = db();
-  const row = d.prepare(
+  let row = d.prepare(
     `SELECT * FROM review_schedule WHERE user_id = ? AND item_type = ? AND item_id = ?`
-  ).get(userId, itemType, itemId) as ReviewItem | undefined;
+  ).get(userId, itemType, itemId) as unknown as ReviewItem | undefined;
 
   if (!row) {
     addToReview(userId, itemType, itemId);
-    return;
+    row = d.prepare(
+      `SELECT * FROM review_schedule WHERE user_id = ? AND item_type = ? AND item_id = ?`
+    ).get(userId, itemType, itemId) as unknown as ReviewItem;
   }
 
   let { ease_factor: ef, interval_days: interval, repetitions: reps } = row;
@@ -751,7 +782,7 @@ export function processReview(userId: string, itemType: string, itemId: string, 
     reps += 1;
     if (reps === 1) interval = 1;
     else if (reps === 2) interval = 3;
-    else interval = Math.round(interval * ef);
+    else interval = Math.round(Math.max(1, interval) * ef);
   }
 
   ef = ef + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02));
@@ -765,6 +796,15 @@ export function processReview(userId: string, itemType: string, itemId: string, 
       next_review = ?, last_reviewed = datetime('now'), last_quality = ?
      WHERE user_id = ? AND item_type = ? AND item_id = ?`
   ).run(ef, interval, reps, nextReview, quality, userId, itemType, itemId);
+
+  return {
+    ...row,
+    ease_factor: ef,
+    interval_days: interval,
+    repetitions: reps,
+    next_review: nextReview,
+    last_quality: quality,
+  };
 }
 
 export function reviewStats(userId: string): { total: number; due: number; mastered: number } {
