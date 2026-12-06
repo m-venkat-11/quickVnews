@@ -44,66 +44,109 @@ export interface ProcessedItem {
   ai_processed: 0 | 1;
 }
 
-const LLM_SYSTEM = `You are the editorial engine of MERIDIAN BRIEF, an institutional geopolitics, public-policy, and competitive-exam intelligence service (UPSC, APPSC, SSC, Banking).
-Return STRICT JSON with keys: quick_summary (max 30 words), summary (2-3 crisp sentences), deep_summary (4-6 sentences with policy context), simple_explanation (1-2 clear sentences for beginners), why_it_matters (1-2 specific sentences), india_angle (India-specific significance, 1-2 sentences; if none, say "No direct India policy angle."), key_facts (array of 2-4 concrete bullet facts from the text).
-Rules: Never fabricate facts, quotes, or numbers. Maintain strict neutrality — attribute statements clearly.`;
+const LLM_SYSTEM = `You are the editorial engine of MERIDIAN BRIEF, an Inshorts-crisp geopolitics, public-policy, and exam intelligence desk.
+Return STRICT JSON with keys:
+- quick_summary: 45-60 word crystal-clear plain-English summary (like Inshorts).
+- summary: 2-3 clean sentences adding essential context.
+- deep_summary: 4-5 concise sentences with policy context.
+- simple_explanation: 1 plain sentence for a complete beginner.
+- why_it_matters: 1 concrete sentence on practical or exam significance.
+- india_angle: 1 sentence on India relevance, or "" if none.
+- key_facts: array of 2-3 crisp bullet facts (numbers, actors, decisions) that do NOT repeat quick_summary.
+Rules: Never fabricate facts or numbers. Zero filler phrases.`;
 
-function buildContextNote(cat: string, concepts: string[], countries: string[], entities: string[]): string {
-  const refs: string[] = [];
-  if (concepts.length) refs.push(`Connects directly to ${concepts.slice(0, 2).join(' and ')}`);
-  if (entities.length) refs.push(`Key institutional actors: ${entities.slice(0, 3).join(', ')}`);
-  if (countries.length > 1) refs.push(`Cross-border actors involved: ${countries.slice(0, 3).join(', ')}`);
-  if (refs.length) return `${refs.join('. ')}.`;
+function buildShortBrief(cleanDesc: string, cleanTitle: string, sourceName: string, region: string): string {
+  if (!cleanDesc || cleanDesc.toLowerCase() === cleanTitle.toLowerCase()) {
+    const cleanSrc = sourceName.replace(/\s*\([^)]*\)$/, '');
+    return `${cleanTitle}. Reported via ${cleanSrc}${region && region !== 'India' ? ` (${region})` : ''}.`;
+  }
+  const sentences = sentenceSplit(cleanDesc);
+  if (sentences.length >= 2) {
+    const combined = `${sentences[0]} ${sentences[1]}`;
+    if (combined.length <= 360) return combined;
+  }
+  return truncate(cleanDesc, 320);
+}
 
-  const fallbackByCat: Record<string, string> = {
-    economy: 'Relevant to India’s monetary policy, fiscal balance, and external-sector stability.',
-    defence: 'Sits within India’s defence preparedness, indigenisation, and regional security posture.',
-    world: 'Reflects shifting geopolitical alignments and strategic trade corridors.',
-    ai: 'Part of global AI governance, semiconductor capacity, and sovereign compute competition.',
-    science: 'Tracks sovereign space, frontier science, and translational research capability.',
-    environment: 'Feeds into India’s climate commitments, ecological protection, and disaster resilience.',
-    ap: 'Relevant to Andhra Pradesh infrastructure, state governance, and APPSC syllabus themes.',
-    vizag: 'Tied to Visakhapatnam’s port, industrial corridor, transit, and civic development.',
-    jobs: 'Official notification window — verify closing dates and eligibility directly on the commission portal.',
-    upsc: 'Curated analytical explainer mapped to General Studies syllabus themes.',
-  };
-  return fallbackByCat[cat] ?? 'Tracked for institutional policy, governance, and current-affairs significance.';
+function buildStructuredFacts(
+  cleanDesc: string,
+  cleanTitle: string,
+  entities: string[],
+  countries: string[],
+  concept: ReturnType<typeof matchConcepts>
+): string[] {
+  const facts: string[] = [];
+  const sentences = cleanDesc ? sentenceSplit(cleanDesc) : [];
+
+  // Pull sentences containing concrete metrics (percentages, currency, numbers)
+  const metricMatch = cleanDesc.match(/[^.!?]*\b\d+(\.\d+)?\s*(%|per cent|percent|crore|lakh|billion|million|bps|basis points|gw|mw|km)\b[^.!?]*[.!?]?/gi);
+  if (metricMatch) {
+    for (const m of metricMatch.slice(0, 2)) {
+      const cleaned = truncate(m.trim(), 140);
+      if (cleaned && cleaned.toLowerCase() !== cleanTitle.toLowerCase()) facts.push(cleaned);
+    }
+  }
+
+  // Add second/third distinct sentence if not already covered
+  if (sentences.length >= 2 && facts.length < 2) {
+    const extra = truncate(sentences[sentences.length > 2 ? 2 : 1], 145);
+    if (!facts.some((f) => f.includes(extra.slice(0, 25)))) facts.push(extra);
+  }
+
+  if (entities.length > 0 && facts.length < 3) {
+    facts.push(`Key institutions: ${entities.slice(0, 3).join(', ')}`);
+  } else if (countries.length > 1 && facts.length < 3) {
+    facts.push(`Theatres involved: ${countries.slice(0, 3).join(', ')}`);
+  }
+
+  if (concept.staticConcepts.length > 0 && facts.length < 3) {
+    facts.push(`Syllabus link: ${concept.staticConcepts.slice(0, 2).join(' · ')}`);
+  }
+
+  return [...new Set(facts)].slice(0, 3);
+}
+
+function buildContextNote(concepts: string[], entities: string[], countries: string[]): string {
+  const parts: string[] = [];
+  if (concepts.length) parts.push(`Syllabus themes: ${concepts.slice(0, 3).join(', ')}`);
+  if (entities.length) parts.push(`Actors: ${entities.slice(0, 3).join(', ')}`);
+  if (countries.length > 1) parts.push(`Regions: ${countries.slice(0, 3).join(', ')}`);
+  return parts.join(' · ');
 }
 
 function buildImpactNote(cat: string, concept: ReturnType<typeof matchConcepts>, countries: string[]): string {
   if (concept.upscAngle) return concept.upscAngle;
   if (concept.examRelevance) return concept.examRelevance;
   if (countries.includes('India') && cat === 'world') {
-    return 'Shapes India’s diplomatic options, trade resilience, and strategic balancing.';
+    return 'Directly affects India’s diplomatic balancing, trade, or security posture.';
   }
-  const map: Record<string, string> = {
-    economy: 'Influences borrowing costs, price stability, and domestic investment sentiment.',
-    defence: 'Strengthens deterrence, border readiness, and indigenous defence capability.',
-    world: 'Alters regional stability and supply-chain or diplomatic calculations.',
-    ai: 'Impacts enterprise adoption, regulatory compliance, and technology competitiveness.',
-    science: 'Advances research capability and strategic technological self-reliance.',
-    environment: 'Affects ecological sustainability, agrarian planning, and disaster preparedness.',
-    ap: 'Drives regional economic growth, welfare delivery, and state-level exam focus.',
-    vizag: 'Directly affects local infrastructure, port logistics, and employment in North Coastal AP.',
-    jobs: 'Time-sensitive recruitment timeline for civil and public-sector aspirants.',
+  const crispMap: Record<string, string> = {
+    economy: 'Signals domestic monetary, fiscal, or market trajectory.',
+    defence: 'Impacts India’s defence readiness and indigenous capability.',
+    ai: 'Shapes AI governance, compute access, and tech regulation.',
+    science: 'Advances strategic space or frontier research capability.',
+    environment: 'Relevant to climate resilience, ecology, and disaster risk.',
+    ap: 'Key state policy or infrastructure shift in Andhra Pradesh.',
+    vizag: 'Directly affects Visakhapatnam port, transit, and civic development.',
+    jobs: 'Check official portal for deadlines and eligibility.',
   };
-  return map[cat] ?? 'Relevant to ongoing public policy, governance, and analytical current affairs.';
+  return crispMap[cat] ?? '';
 }
 
 function buildIndiaAngle(cat: string, countries: string[], entities: string[]): string {
   if (cat === 'vizag' || cat === 'ap') {
-    return 'Direct sub-national development in Andhra Pradesh; monitor state implementation and APPSC relevance.';
+    return 'Regional development in Andhra Pradesh (APPSC relevant).';
   }
-  if (countries.includes('India') || entities.some((e) => ['RBI', 'SEBI', 'ISRO', 'DRDO', 'Supreme Court', 'Parliament', 'UPSC', 'APPSC'].includes(e))) {
-    return 'India is directly involved; watch follow-on regulatory, ministerial, or institutional steps.';
+  if (
+    countries.includes('India') ||
+    entities.some((e) => ['RBI', 'SEBI', 'ISRO', 'DRDO', 'Supreme Court', 'Parliament', 'UPSC', 'APPSC', 'GVMC'].includes(e))
+  ) {
+    return 'India is directly involved in this development.';
   }
-  if (cat === 'world') {
-    return 'Assess secondary impact on Indian energy imports, diaspora, trade corridors, and diplomatic balancing.';
+  if (cat === 'economy' || cat === 'ai' || cat === 'defence') {
+    return 'Relevant to India’s macro, security, or digital-policy ecosystem.';
   }
-  if (cat === 'ai') {
-    return 'Relevant to IndiaAI Mission, semiconductor supply chains, and domestic digital regulation.';
-  }
-  return 'Tracked for domestic policy and macroeconomic spillover effects.';
+  return '';
 }
 
 export async function processItem(raw: RawItem): Promise<ProcessedItem> {
@@ -152,30 +195,26 @@ export async function processItem(raw: RawItem): Promise<ProcessedItem> {
       simple = String(json.simple_explanation ?? '').trim();
       why = String(json.why_it_matters ?? '').trim();
       india = String(json.india_angle ?? '').trim();
-      keyFacts = Array.isArray(json.key_facts) ? (json.key_facts as string[]).map(String).slice(0, 4) : [];
+      keyFacts = Array.isArray(json.key_facts) ? (json.key_facts as string[]).map(String).slice(0, 3) : [];
     }
   }
 
-  const contextNote = buildContextNote(category, concept.staticConcepts, countries, entities);
+  const contextNote = buildContextNote(concept.staticConcepts, entities, countries);
 
   if (!summary) {
-    const sentences = cleanDesc ? sentenceSplit(cleanDesc) : [];
-    const hasRichDesc = cleanDesc.length >= 60 && cleanDesc.toLowerCase() !== cleanTitle.toLowerCase();
-
-    summary = hasRichDesc ? truncate(cleanDesc, 260) : cleanTitle;
-    quick = quick || (sentences[0] ? truncate(sentences[0], 145) : truncate(cleanTitle, 145));
-    deep = deep || (hasRichDesc ? `${truncate(cleanDesc, 420)} ${contextNote}` : `${cleanTitle}. ${contextNote}`);
-    simple = simple || (sentences[0] ? truncate(sentences[0], 160) : `${cleanTitle} — reported by ${raw.sourceName}.`);
+    const shortBrief = buildShortBrief(cleanDesc, cleanTitle, raw.sourceName, region);
+    quick = quick || shortBrief;
+    summary = shortBrief;
+    deep = cleanDesc.length > shortBrief.length + 25 ? truncate(cleanDesc, 560) : shortBrief;
+    simple = '';
     why = why || buildImpactNote(category, concept, countries);
     india = india || buildIndiaAngle(category, countries, entities);
-    keyFacts = keyFacts.length ? keyFacts : extractFacts(cleanDesc || cleanTitle);
+    keyFacts = keyFacts.length
+      ? keyFacts
+      : buildStructuredFacts(cleanDesc, cleanTitle, entities, countries, concept);
   }
 
-  // Ensure what_happened provides distinct detail instead of mirroring summary identically
-  const whatHappened =
-    cleanDesc.length > summary.length + 20
-      ? truncate(cleanDesc, 520)
-      : `${summary} Reported by ${raw.sourceName}${region ? ` (${region})` : ''}.`;
+  const whatHappened = cleanDesc.length > 260 ? cleanDesc : '';
 
   const importance = scoreImportance({
     category,
@@ -196,7 +235,7 @@ export async function processItem(raw: RawItem): Promise<ProcessedItem> {
     background: contextNote,
     why_it_matters: why,
     india_angle: india,
-    key_facts: keyFacts.slice(0, 4),
+    key_facts: keyFacts.slice(0, 3),
     category,
     subcategory: concept.staticConcepts[0] ?? null,
     keywords: [...new Set([...concept.keywords, ...textKeywords(textBlob)])].slice(0, 10),
@@ -250,17 +289,4 @@ function textKeywords(text: string): string[] {
   const freq = new Map<string, number>();
   for (const w of words) if (!stop.has(w)) freq.set(w, (freq.get(w) ?? 0) + 1);
   return [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([w]) => w);
-}
-
-function extractFacts(text: string): string[] {
-  const facts: string[] = [];
-  const percent = text.match(/[^.!?]*\b\d+(\.\d+)?\s*(%|per cent|percent|basis points|bps)[^.!?]*[.!?]?/gi);
-  if (percent) facts.push(...percent.slice(0, 2).map((s) => truncate(s.trim(), 140)));
-  const money = text.match(/[^.!?]*\b(₹|rs\.?|usd\s*\$?\s*\d|\$\s?\d|\bbillion|\bcrore|\blakh)[^.!?]*[.!?]?/gi);
-  if (money) facts.push(...money.slice(0, 2).map((s) => truncate(s.trim(), 140)));
-  if (!facts.length) {
-    const first = text.split(/(?<=[.!?])\s/).find((s) => s.length > 35);
-    if (first) facts.push(truncate(first.trim(), 140));
-  }
-  return [...new Set(facts)].slice(0, 3);
 }

@@ -12,9 +12,11 @@ export function Topbar() {
   const status = useFeedStatus();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const mobileInputRef = useRef<HTMLInputElement>(null);
   const [now, setNow] = useState<number | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   useEffect(() => {
     setNow(Date.now());
@@ -33,6 +35,7 @@ export function Topbar() {
         inputRef.current?.focus();
       } else if (e.key === 'Escape') {
         setDrawerOpen(false);
+        setMobileSearchOpen(false);
       }
     };
     window.addEventListener('keydown', handler);
@@ -54,8 +57,11 @@ export function Topbar() {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const q = inputRef.current?.value.trim();
-    if (q) router.push(`/search?q=${encodeURIComponent(q)}`);
+    const q = (mobileSearchOpen ? mobileInputRef.current?.value : inputRef.current?.value)?.trim();
+    if (q) {
+      setMobileSearchOpen(false);
+      router.push(`/search?q=${encodeURIComponent(q)}`);
+    }
   };
 
   const lastRef = status.lastLiveUpdated ?? status.lastUpdated;
@@ -107,6 +113,20 @@ export function Topbar() {
         </form>
 
         <div className="topbar-right">
+          <button
+            type="button"
+            className="icon-btn mobile-search-btn"
+            onClick={() => {
+              setMobileSearchOpen((v) => !v);
+              setTimeout(() => mobileInputRef.current?.focus(), 40);
+            }}
+            aria-expanded={mobileSearchOpen}
+            aria-label="Search current affairs"
+            title="Search"
+          >
+            <Icon name={mobileSearchOpen ? 'x' : 'search'} size={15} />
+          </button>
+
           <div
             className="sync-pill"
             title={lastRef ? `Last sync: ${relTime(lastRef)} · Auto-sync every ${status.syncIntervalMinutes}m` : 'Automatic live sync active'}
@@ -161,6 +181,21 @@ export function Topbar() {
           </div>
         </div>
       </header>
+
+      {mobileSearchOpen && (
+        <form className="mobile-search-bar" role="search" onSubmit={submit}>
+          <Icon name="search" size={14} />
+          <input
+            ref={mobileInputRef}
+            type="search"
+            placeholder="Search stories, countries, GS papers…"
+            aria-label="Search current affairs"
+          />
+          <button type="submit" className="btn primary" style={{ padding: '6px 12px', fontSize: 12 }}>
+            Go
+          </button>
+        </form>
+      )}
 
       {drawerOpen && (
         <div

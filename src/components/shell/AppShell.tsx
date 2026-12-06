@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { BottomNav } from './BottomNav';
-import { IntelligenceRail } from './IntelligenceRail';
 import { FeedStatusProvider } from './FeedStatus';
+import { ReaderProvider } from '@/components/article/ReaderContext';
 import { RegisterSW } from '@/components/pwa/RegisterSW';
 import { KeyboardShortcuts } from './KeyboardShortcuts';
 import {
@@ -43,19 +43,20 @@ export async function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <FeedStatusProvider value={status}>
-      <div className="shell">
-        <Sidebar />
-        <div className="shell-body">
-          <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-            <Topbar />
-            <main className="shell-main" id="main">{children}</main>
+      <ReaderProvider>
+        <div className="shell">
+          <Sidebar />
+          <div className="shell-body">
+            <div className="shell-content">
+              <Topbar />
+              <main className="shell-main" id="main">{children}</main>
+            </div>
           </div>
-          <IntelligenceRail />
+          <BottomNav />
+          <RegisterSW />
+          <KeyboardShortcuts />
         </div>
-        <BottomNav />
-        <RegisterSW />
-        <KeyboardShortcuts />
-      </div>
+      </ReaderProvider>
     </FeedStatusProvider>
   );
 }

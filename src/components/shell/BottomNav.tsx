@@ -6,10 +6,10 @@ import { Icon } from '@/components/icons';
 
 const ITEMS: { href: string; label: string; icon: string }[] = [
   { href: '/', label: 'Desk', icon: 'bolt' },
-  { href: '/topic/geopolitics', label: 'Map', icon: 'globe' },
-  { href: '/brief', label: 'Brief', icon: 'doc' },
+  { href: '/topic/geopolitics', label: 'World', icon: 'globe' },
+  { href: '/brief', label: 'Daily', icon: 'doc' },
   { href: '/upsc', label: 'Exam', icon: 'upsc' },
-  { href: '/revision', label: 'Revise', icon: 'revision' },
+  { href: '/bookmarks', label: 'Saved', icon: 'bookmark' },
 ];
 
 export function BottomNav() {

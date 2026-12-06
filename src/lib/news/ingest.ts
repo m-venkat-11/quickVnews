@@ -99,20 +99,19 @@ async function executeIngestion(mode: 'live' | 'demo' | 'manual'): Promise<Inges
   const failures: string[] = [];
 
   if (mode === 'live' || mode === 'manual') {
-    const batch: BatchItem[] = [];
-    await Promise.allSettled(
+    const perSource = await Promise.all(
       SOURCE_CATALOG.map(async (src) => {
         const { items, error } = await fetchFeed(src.url);
         recordSourceFetch(src.name, !error, error ?? `OK (${items.length} items)`);
         if (error) {
           failures.push(`${src.name}: ${error}`);
-          return;
+          return [] as BatchItem[];
         }
-        for (const it of items.slice(0, MAX_PER_SOURCE)) {
+        return items.slice(0, MAX_PER_SOURCE).map((it) => {
           const sourceLabel = it.publisher
             ? `${it.publisher} (${src.name.split(' — ')[0]})`
             : src.name;
-          batch.push({
+          return {
             title: it.title,
             url: it.url,
             sourceName: sourceLabel,
@@ -121,16 +120,18 @@ async function executeIngestion(mode: 'live' | 'demo' | 'manual'): Promise<Inges
             publishedAt: it.publishedAt,
             isDemo: false,
             declaredCategory: src.categories[0],
-          });
-        }
+          };
+        });
       })
     );
+    // Preserve fixed catalog order before timestamp sorting so dedupe IDs are deterministic across serverless instances
+    const batch: BatchItem[] = perSource.flat();
     failedSources = failures.length;
 
     const cutoff = Date.now() - LIVE_LOOKBACK_HOURS * 3_600_000;
     const recent = batch
       .filter((b) => b.publishedAt.getTime() >= cutoff)
-      .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
+      .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime() || a.url.localeCompare(b.url))
       .slice(0, MAX_LIVE_ITEMS);
 
     const stats = await saveBatch(recent, run.id);

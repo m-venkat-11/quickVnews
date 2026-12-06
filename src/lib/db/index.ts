@@ -365,11 +365,23 @@ function autoSeed(d: DatabaseSync): void {
   }
 }
 
-/** One-time cleanup for legacy polluted rows (raw HTML tags, entities, Hindi PIB, gaming noise). */
+const LEGACY_BOILERPLATE_RE =
+  /^(?:tracked for domestic policy|significant development worth tracking|tracks institutional, policy, and regional|domestic, global, or institutional context|monitor for domestic policy|india sits in a multipolar landscape|tracked for civic, infrastructural, or state|key domestic policy, governance, or market|directly affects the global balance|shaping technology governance|relevant to domestic economy)/i;
+
+function stripLegacyBoilerplate(value: string | null): string | null {
+  if (!value) return null;
+  const cleaned = cleanNewsText(value);
+  if (!cleaned || LEGACY_BOILERPLATE_RE.test(cleaned)) return '';
+  return cleaned;
+}
+
+/** One-time cleanup for legacy polluted rows (raw HTML tags, entities, Hindi PIB, gaming noise, boilerplate). */
 function cleanLegacyData(d: DatabaseSync): void {
   try {
     const rows = d
-      .prepare('SELECT id, title, quick_summary, summary, deep_summary, what_happened FROM articles')
+      .prepare(
+        'SELECT id, title, quick_summary, summary, deep_summary, what_happened, why_it_matters, india_angle, background FROM articles'
+      )
       .all() as {
         id: string;
         title: string;
@@ -377,6 +389,9 @@ function cleanLegacyData(d: DatabaseSync): void {
         summary: string | null;
         deep_summary: string | null;
         what_happened: string | null;
+        why_it_matters: string | null;
+        india_angle: string | null;
+        background: string | null;
       }[];
 
     const bookmarked = new Set(
@@ -387,7 +402,7 @@ function cleanLegacyData(d: DatabaseSync): void {
 
     const del = d.prepare('DELETE FROM articles WHERE id = ?');
     const upd = d.prepare(
-      `UPDATE articles SET title=?, quick_summary=?, summary=?, deep_summary=?, what_happened=?, title_norm=? WHERE id=?`
+      `UPDATE articles SET title=?, quick_summary=?, summary=?, deep_summary=?, what_happened=?, why_it_matters=?, india_angle=?, background=?, title_norm=? WHERE id=?`
     );
 
     let changed = false;
@@ -402,14 +417,23 @@ function cleanLegacyData(d: DatabaseSync): void {
       const cleanQuick = r.quick_summary ? cleanNewsText(r.quick_summary) : null;
       const cleanSummary = r.summary ? cleanNewsText(r.summary) : null;
       const cleanDeep = r.deep_summary ? cleanNewsText(r.deep_summary) : null;
-      const cleanWhat = r.what_happened ? cleanNewsText(r.what_happened) : null;
+      let cleanWhat = r.what_happened ? cleanNewsText(r.what_happened) : null;
+      if (cleanWhat && ((cleanSummary && cleanWhat === cleanSummary) || (cleanQuick && cleanWhat === cleanQuick) || cleanWhat.length < 240)) {
+        cleanWhat = '';
+      }
+      const cleanWhy = stripLegacyBoilerplate(r.why_it_matters);
+      const cleanIndia = stripLegacyBoilerplate(r.india_angle);
+      const cleanBg = stripLegacyBoilerplate(r.background);
 
       if (
         cleanTitle !== r.title ||
         cleanQuick !== r.quick_summary ||
         cleanSummary !== r.summary ||
         cleanDeep !== r.deep_summary ||
-        cleanWhat !== r.what_happened
+        cleanWhat !== r.what_happened ||
+        cleanWhy !== r.why_it_matters ||
+        cleanIndia !== r.india_angle ||
+        cleanBg !== r.background
       ) {
         upd.run(
           cleanTitle,
@@ -417,6 +441,9 @@ function cleanLegacyData(d: DatabaseSync): void {
           cleanSummary,
           cleanDeep,
           cleanWhat,
+          cleanWhy,
+          cleanIndia,
+          cleanBg,
           normalizeTitle(cleanTitle),
           r.id
         );
