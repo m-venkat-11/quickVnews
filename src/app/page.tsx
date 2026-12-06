@@ -6,10 +6,9 @@ import { CommandFeed } from '@/components/home/CommandFeed';
 import { BookmarkButton } from '@/components/article/BookmarkButton';
 import { Icon } from '@/components/icons';
 import {
-  listArticles, topDevelopments, factsForDate, getBriefing,
-  getBookmarkedIdSet, getReadIds, getPrefs,
+  listArticles, topDevelopments, factsForDate, getBriefing, getReadIds,
 } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { getActiveUserContext } from '@/lib/user-state';
 import { ensureLiveReady } from '@/lib/news/coldstart';
 import { APP, CATEGORY_BY_SLUG, AUTO_SYNC_MINUTES } from '@/lib/config';
 import { istDate, istWeekday, relTime } from '@/lib/utils/time';
@@ -24,9 +23,7 @@ export const maxDuration = 60;
 
 export default async function HomePage() {
   await ensureLiveReady();
-  const userId = await getSessionUserId();
-  const prefs = getPrefs(userId);
-  const bookmarkedIds = getBookmarkedIdSet(userId, 'article');
+  const { userId, prefs, articleBookmarks: bookmarkedIds } = await getActiveUserContext();
   const readIds = getReadIds(userId);
 
   const top = topDevelopments(5, undefined, prefs);

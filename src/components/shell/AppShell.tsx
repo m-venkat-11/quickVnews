@@ -8,9 +8,9 @@ import { RegisterSW } from '@/components/pwa/RegisterSW';
 import { KeyboardShortcuts } from './KeyboardShortcuts';
 import {
   latestRun, latestLiveRun, articleCount, liveArticleCount,
-  sourceStats, getBookmarks, getPrefs,
+  sourceStats,
 } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { getActiveUserContext } from '@/lib/user-state';
 import { AUTO_SYNC_MINUTES } from '@/lib/config';
 import { isIngestionRunning } from '@/lib/news/ingest';
 import { ensureLiveReady } from '@/lib/news/coldstart';
@@ -18,12 +18,10 @@ import { isFeedStale, nextAutoSyncAt } from '@/lib/news/scheduler';
 
 export async function AppShell({ children }: { children: ReactNode }) {
   await ensureLiveReady();
-  const userId = await getSessionUserId();
+  const { bookmarks, prefs } = await getActiveUserContext();
   const run = latestRun();
   const liveRun = latestLiveRun();
   const stats = sourceStats();
-  const bookmarks = getBookmarks(userId);
-  const prefs = getPrefs(userId);
 
   const status = {
     syncing: isIngestionRunning(),

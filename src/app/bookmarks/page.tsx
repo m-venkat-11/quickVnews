@@ -2,16 +2,18 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArticleCard } from '@/components/article/ArticleCard';
 import { Icon } from '@/components/icons';
-import { bookmarkedArticles, getBookmarks, allFacts, readingStats, getReadIds, reviewStats } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { bookmarkedArticles, allFacts, readingStats, getReadIds, reviewStats } from '@/lib/db/queries';
+import { getActiveUserContext } from '@/lib/user-state';
+import { ensureLiveReady } from '@/lib/news/coldstart';
 
 export const metadata: Metadata = { title: 'Saved & Analytics' };
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export default async function BookmarksPage() {
-  const userId = await getSessionUserId();
+  await ensureLiveReady();
+  const { userId, bookmarks: all } = await getActiveUserContext();
   const savedArticles = bookmarkedArticles(userId);
-  const all = getBookmarks(userId);
   const factIds = new Set(all.filter((b) => b.item_type !== 'article').map((b) => b.item_id));
   const savedFacts = allFacts().filter((f) => factIds.has(f.id));
   const readStats = readingStats(userId);

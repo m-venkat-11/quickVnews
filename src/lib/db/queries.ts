@@ -437,6 +437,15 @@ export function getBookmarkedIdSet(userId: string, itemType = 'article'): Set<st
   return new Set(rows.map((r) => r.item_id));
 }
 
+export function syncBookmarksFromList(userId: string, items: { t: string; id: string }[]): void {
+  const ins = db().prepare(
+    `INSERT INTO bookmarks (user_id, item_type, item_id) VALUES (?,?,?) ON CONFLICT(user_id, item_type, item_id) DO NOTHING`
+  );
+  for (const item of items) {
+    ins.run(userId, item.t, item.id);
+  }
+}
+
 export function toggleBookmark(userId: string, itemType: string, itemId: string): { bookmarked: boolean } {
   const d = db();
   const existing = d.prepare('SELECT id FROM bookmarks WHERE user_id = ? AND item_type = ? AND item_id = ?')

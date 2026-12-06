@@ -22,6 +22,7 @@ export interface FeedStatus {
   savedCount: number;
   focusLabel: string;
   syncMessage: string | null;
+  syncNonce: number;
   triggerSync: () => Promise<void>;
 }
 
@@ -42,12 +43,13 @@ const DEFAULT_STATUS: FeedStatus = {
   savedCount: 0,
   focusLabel: 'All · India',
   syncMessage: null,
+  syncNonce: 0,
   triggerSync: async () => {},
 };
 
 export const FeedStatusContext = createContext<FeedStatus>(DEFAULT_STATUS);
 
-export type InitialFeedStatus = Omit<FeedStatus, 'syncMessage' | 'triggerSync'>;
+export type InitialFeedStatus = Omit<FeedStatus, 'syncMessage' | 'syncNonce' | 'triggerSync'>;
 
 export function FeedStatusProvider({
   value,
@@ -59,13 +61,20 @@ export function FeedStatusProvider({
   const router = useRouter();
   const [status, setStatus] = useState<InitialFeedStatus>(value);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
-  const lastRunRef = useRef<string | null>(value.latestRunId);
+  const [syncNonce, setSyncNonce] = useState(0);
+  const lastLiveTsRef = useRef<number>(
+    value.lastLiveUpdated ? new Date(value.lastLiveUpdated).getTime() : 0
+  );
   const autoTriggeredRef = useRef(false);
 
-  // Keep synced with server prop updates after router.refresh()
   useEffect(() => {
     setStatus(value);
-    lastRunRef.current = value.latestRunId;
+    if (value.lastLiveUpdated) {
+      lastLiveTsRef.current = Math.max(
+        lastLiveTsRef.current,
+        new Date(value.lastLiveUpdated).getTime()
+      );
+    }
   }, [value]);
 
   const pollStatus = useCallback(async () => {
@@ -75,13 +84,15 @@ export function FeedStatusProvider({
       const data = (await res.json()) as Partial<InitialFeedStatus>;
       setStatus((prev) => ({ ...prev, ...data }));
 
-      // If a background run completed with a new runId, refresh RSC views dynamically
-      if (data.latestRunId && data.latestRunId !== lastRunRef.current && !data.syncing) {
-        lastRunRef.current = data.latestRunId;
+      // Refresh view only when the server actually has newer synced data (> 15s newer)
+      const incomingTs = data.lastLiveUpdated ? new Date(data.lastLiveUpdated).getTime() : 0;
+      if (incomingTs > lastLiveTsRef.current + 15_000 && !data.syncing) {
+        lastLiveTsRef.current = incomingTs;
+        setSyncNonce((n) => n + 1);
         router.refresh();
       }
     } catch {
-      // Silent background poll retry on next tick
+      // Retry silently on next poll tick
     }
   }, [router]);
 
@@ -108,7 +119,8 @@ export function FeedStatusProvider({
       } else if (res.ok && data.ok) {
         const added = data.processed ?? 0;
         setSyncMessage(added > 0 ? `+${added} new dispatches synced` : 'Feeds up to date');
-        if (data.runId) lastRunRef.current = data.runId;
+        const ts = data.lastLiveUpdated ? new Date(data.lastLiveUpdated).getTime() : Date.now();
+        lastLiveTsRef.current = ts;
         setStatus((prev) => ({
           ...prev,
           syncing: false,
@@ -122,6 +134,7 @@ export function FeedStatusProvider({
           sourcesEnabled: data.sourcesEnabled ?? prev.sourcesEnabled,
           sourcesTotal: data.sourcesTotal ?? prev.sourcesTotal,
         }));
+        setSyncNonce((n) => n + 1);
         router.refresh();
       } else {
         setSyncMessage('Sync failed — retained archive');
@@ -134,7 +147,6 @@ export function FeedStatusProvider({
     }
   }, [router]);
 
-  // If the feed is stale on client mount and server isn't already syncing, kick off background sync automatically
   useEffect(() => {
     if (value.stale && !value.syncing && !autoTriggeredRef.current) {
       autoTriggeredRef.current = true;
@@ -142,7 +154,6 @@ export function FeedStatusProvider({
     }
   }, [value.stale, value.syncing, triggerSync]);
 
-  // Poll every 45 seconds and whenever the tab becomes visible
   useEffect(() => {
     const timer = setInterval(pollStatus, 45_000);
     const onVis = () => {
@@ -156,7 +167,7 @@ export function FeedStatusProvider({
   }, [pollStatus]);
 
   return (
-    <FeedStatusContext.Provider value={{ ...status, syncMessage, triggerSync }}>
+    <FeedStatusContext.Provider value={{ ...status, syncMessage, syncNonce, triggerSync }}>
       {children}
     </FeedStatusContext.Provider>
   );

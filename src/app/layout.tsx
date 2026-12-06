@@ -2,8 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
 import { APP } from '@/lib/config';
-import { getSessionUserId } from '@/lib/session';
-import { getPrefs } from '@/lib/db/queries';
+import { getActiveUserContext } from '@/lib/user-state';
 import { AppShell } from '@/components/shell/AppShell';
 
 export const metadata: Metadata = {
@@ -37,8 +36,7 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const userId = await getSessionUserId();
-  const prefs = getPrefs(userId);
+  const { prefs } = await getActiveUserContext();
   const theme = prefs.theme === 'light' ? 'light' : 'dark';
 
   return (

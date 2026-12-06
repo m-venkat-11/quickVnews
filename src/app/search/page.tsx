@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { ArticleCard } from '@/components/article/ArticleCard';
 import { Icon } from '@/components/icons';
-import { searchArticlesFTS, getBookmarkedIdSet, getReadIds } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { searchArticlesFTS, getReadIds } from '@/lib/db/queries';
+import { getActiveUserContext } from '@/lib/user-state';
 import { ensureLiveReady } from '@/lib/news/coldstart';
 
 export const metadata: Metadata = { title: 'Search Archive' };
@@ -19,8 +19,7 @@ export default async function SearchPage({
   const q = (sp.q ?? '').trim();
   const hours = sp.window === '24' ? 24 : sp.window === '168' ? 168 : undefined;
 
-  const userId = await getSessionUserId();
-  const bookmarkedSet = getBookmarkedIdSet(userId, 'article');
+  const { userId, articleBookmarks: bookmarkedSet } = await getActiveUserContext();
   const readSet = getReadIds(userId);
   const result = q ? searchArticlesFTS(q, hours, 36) : { items: [], total: 0 };
 

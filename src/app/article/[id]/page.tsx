@@ -2,10 +2,9 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import {
-  getArticle, relatedArticles, isBookmarked, isInReview,
-  getBookmarkedIdSet, getReadIds, getPrefs,
+  getArticle, relatedArticles, isInReview, getReadIds,
 } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { getActiveUserContext } from '@/lib/user-state';
 import { ensureLiveReady } from '@/lib/news/coldstart';
 import { CATEGORY_BY_SLUG } from '@/lib/config';
 import { istFull, relTime } from '@/lib/utils/time';
@@ -63,11 +62,9 @@ export default async function ArticlePage({ params }: { params: Promise<{ id: st
   }
   if (!article) notFound();
 
-  const userId = await getSessionUserId();
-  const prefs = getPrefs(userId);
-  const bookmarked = isBookmarked(userId, 'article', article.id);
+  const { userId, prefs, articleBookmarks: bookmarkedSet } = await getActiveUserContext();
+  const bookmarked = bookmarkedSet.has(article.id);
   const inReview = isInReview(userId, 'article', article.id);
-  const bookmarkedSet = getBookmarkedIdSet(userId, 'article');
   const readSet = getReadIds(userId);
 
   const related = relatedArticles(article, 3);

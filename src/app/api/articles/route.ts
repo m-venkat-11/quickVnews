@@ -1,17 +1,22 @@
 import { NextResponse } from 'next/server';
-import { listArticles, getBookmarkedIdSet, getReadIds, getPrefs, type ArticleQuery } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { listArticles, getReadIds, type ArticleQuery } from '@/lib/db/queries';
+import { getActiveUserContext } from '@/lib/user-state';
 import { ensureLiveReady } from '@/lib/news/coldstart';
+import { runIngestion } from '@/lib/news/ingest';
 import type { Priority } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
-  await ensureLiveReady();
   const p = new URL(req.url).searchParams;
-  const userId = await getSessionUserId();
-  const prefs = getPrefs(userId);
+  if (p.get('refresh') === '1') {
+    await runIngestion('live').catch(() => {});
+  } else {
+    await ensureLiveReady();
+  }
+
+  const { userId, prefs, articleBookmarks } = await getActiveUserContext();
   const personalize = p.get('personalize') !== '0';
 
   const catsParam = p.get('categories');
@@ -31,7 +36,6 @@ export async function GET(req: Request) {
   };
 
   const { items, total } = listArticles(query);
-  const bookmarked = getBookmarkedIdSet(userId, 'article');
   const readIds = getReadIds(userId);
 
   return NextResponse.json(
@@ -41,7 +45,7 @@ export async function GET(req: Request) {
       pageSize: query.pageSize ?? 20,
       items: items.map((a) => ({
         ...a,
-        isBookmarked: bookmarked.has(a.id),
+        isBookmarked: articleBookmarks.has(a.id),
         isRead: readIds.has(a.id),
       })),
     },

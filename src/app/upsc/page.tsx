@@ -2,8 +2,8 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArticleCard } from '@/components/article/ArticleCard';
 import { Icon } from '@/components/icons';
-import { listArticles, factsForDate, getBookmarkedIdSet, getReadIds, getPrefs } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { listArticles, factsForDate, getReadIds } from '@/lib/db/queries';
+import { getActiveUserContext } from '@/lib/user-state';
 import { ensureLiveReady } from '@/lib/news/coldstart';
 
 export const metadata: Metadata = { title: 'Exam Radar — UPSC & APPSC' };
@@ -21,9 +21,7 @@ const PAPERS = [
 export default async function UpscPage({ searchParams }: { searchParams: Promise<{ paper?: string }> }) {
   await ensureLiveReady();
   const sp = await searchParams;
-  const userId = await getSessionUserId();
-  const prefs = getPrefs(userId);
-  const bookmarkedSet = getBookmarkedIdSet(userId, 'article');
+  const { userId, prefs, articleBookmarks: bookmarkedSet } = await getActiveUserContext();
   const readSet = getReadIds(userId);
 
   const defaultPaper = prefs.exam === 'APPSC' ? 'APPSC' : 'GS-II';

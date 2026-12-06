@@ -2,14 +2,14 @@ import type { Metadata } from 'next';
 import { FactCard } from '@/components/facts/FactCard';
 import { Icon } from '@/components/icons';
 import { factsForDate, allFacts, getBookmarkedIdSet } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { getActiveUserContext } from '@/lib/user-state';
 
 export const metadata: Metadata = { title: 'Concept Capsules & Facts' };
 export const dynamic = 'force-dynamic';
 
 export default async function FactsPage({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
   const sp = await searchParams;
-  const userId = await getSessionUserId();
+  const { userId } = await getActiveUserContext();
   const bmFact = getBookmarkedIdSet(userId, 'fact');
   const bmLearn = getBookmarkedIdSet(userId, 'learning');
   const bmTool = getBookmarkedIdSet(userId, 'tool');

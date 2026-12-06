@@ -2,13 +2,13 @@ import type { Metadata } from 'next';
 import { FactCard } from '@/components/facts/FactCard';
 import { Icon } from '@/components/icons';
 import { factsForDate, allFacts, getBookmarkedIdSet } from '@/lib/db/queries';
-import { getSessionUserId } from '@/lib/session';
+import { getActiveUserContext } from '@/lib/user-state';
 
 export const metadata: Metadata = { title: 'Study Tools' };
 export const dynamic = 'force-dynamic';
 
 export default async function ToolsPage() {
-  const userId = await getSessionUserId();
+  const { userId } = await getActiveUserContext();
   const bmTool = getBookmarkedIdSet(userId, 'tool');
   const daily = factsForDate();
   const tools = allFacts('tool');

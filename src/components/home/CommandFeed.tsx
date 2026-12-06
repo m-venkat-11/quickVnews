@@ -69,7 +69,7 @@ export function CommandFeed({
   const [total, setTotal] = useState(initialTotal);
 
   const fetchSlice = useCallback(
-    async (opts: { tabKey: string; winHours: number; prio: Priority | ''; pers: boolean; size: number }) => {
+    async (opts: { tabKey: string; winHours: number; prio: Priority | ''; pers: boolean; size: number; forceRefresh?: boolean }) => {
       setLoading(true);
       try {
         const def = DOMAIN_TABS.find((t) => t.key === opts.tabKey) ?? DOMAIN_TABS[0];
@@ -79,6 +79,7 @@ export function CommandFeed({
         if (opts.prio) params.set('priority', opts.prio);
         params.set('personalize', opts.pers ? '1' : '0');
         params.set('pageSize', String(opts.size));
+        if (opts.forceRefresh) params.set('refresh', '1');
 
         const res = await fetch(`/api/articles?${params.toString()}`, { cache: 'no-store' });
         if (!res.ok) return;
@@ -92,14 +93,14 @@ export function CommandFeed({
     []
   );
 
-  // Sync automatically whenever a new background run finishes
-  const lastRunRef = useRef(status.latestRunId);
+  // Sync automatically whenever user triggers Sync or background sync finishes
+  const lastNonceRef = useRef(status.syncNonce);
   useEffect(() => {
-    if (status.latestRunId && status.latestRunId !== lastRunRef.current) {
-      lastRunRef.current = status.latestRunId;
-      void fetchSlice({ tabKey: tab, winHours: hours, prio: priority, pers: personalized, size: pageSize });
+    if (status.syncNonce > lastNonceRef.current) {
+      lastNonceRef.current = status.syncNonce;
+      void fetchSlice({ tabKey: tab, winHours: hours, prio: priority, pers: personalized, size: pageSize, forceRefresh: true });
     }
-  }, [status.latestRunId, tab, hours, priority, personalized, pageSize, fetchSlice]);
+  }, [status.syncNonce, tab, hours, priority, personalized, pageSize, fetchSlice]);
 
   const applyFilter = (next: Partial<{ tabKey: string; winHours: number; prio: Priority | ''; pers: boolean; size: number }>) => {
     const t = next.tabKey ?? tab;
