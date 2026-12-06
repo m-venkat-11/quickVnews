@@ -17,7 +17,7 @@ export const APP = {
 export const IST = 'Asia/Kolkata';
 
 /** Dynamic live feed sync cadence in minutes (runs automatically in-process). */
-export const AUTO_SYNC_MINUTES = Math.max(5, Number(process.env.AUTO_SYNC_MINUTES || 30));
+export const AUTO_SYNC_MINUTES = Math.max(3, Number(process.env.AUTO_SYNC_MINUTES || 10));
 
 /** Legacy 6-hour briefing consolidation slots (IST). */
 export const UPDATE_INTERVAL_HOURS = 6;

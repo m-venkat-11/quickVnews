@@ -1,6 +1,6 @@
-/* MERIDIAN BRIEF service worker — network-first with cache fallback for offline reading. */
-const CACHE = 'meridian-v2';
-const PRECACHE = ['/', '/brief', '/offline.html'];
+/* MERIDIAN BRIEF service worker — offline fallback only, never caches live HTML/APIs. */
+const CACHE = 'meridian-v3';
+const PRECACHE = ['/offline.html'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -21,19 +21,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (request.mode !== 'navigate') return;
 
   event.respondWith(
-    fetch(request)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() =>
-        caches.match(request).then((hit) => hit || caches.match('/offline.html'))
-      )
+    fetch(request).catch(() => caches.match('/offline.html'))
   );
 });

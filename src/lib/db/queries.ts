@@ -26,6 +26,7 @@ export interface ArticleQuery {
   includeDemo?: boolean;
   runId?: string;
   prefs?: PrefsBoost;
+  sort?: 'ranked' | 'latest';
 }
 
 interface WhereClause { sql: string; params: (string | number)[] }
@@ -93,7 +94,11 @@ const TOPIC_TO_CAT: Record<string, string[]> = {
   Jobs: ['jobs'],
 };
 
-function buildOrderExpr(prefs?: PrefsBoost): { sql: string; params: (string | number)[] } {
+function buildOrderExpr(prefs?: PrefsBoost, sort: 'ranked' | 'latest' = 'ranked'): { sql: string; params: (string | number)[] } {
+  if (sort === 'latest') {
+    return { sql: 'published_at DESC, importance DESC', params: [] };
+  }
+
   const boostTerms: string[] = [];
   const params: (string | number)[] = [];
 
@@ -121,15 +126,18 @@ function buildOrderExpr(prefs?: PrefsBoost): { sql: string; params: (string | nu
     }
   }
 
+  // Freshness-first ranking: strong time decay (22 pts/day) + breaking bonus (+8 within 3h)
   const boostSql = boostTerms.length ? ` + (${boostTerms.join(' + ')})` : '';
-  const sql = `(importance${boostSql} - MIN(50, MAX(0, (julianday('now') - julianday(published_at)) * 6.0))) DESC, published_at DESC`;
+  const breakingBoost = ` + CASE WHEN (julianday('now') - julianday(published_at)) * 24.0 <= 3.0 THEN 8 ELSE 0 END`;
+  const decay = `MIN(55, MAX(0, (julianday('now') - julianday(published_at)) * 22.0))`;
+  const sql = `(importance${boostSql}${breakingBoost} - ${decay}) DESC, published_at DESC`;
   return { sql, params };
 }
 
 export function listArticles(query: ArticleQuery): { items: Article[]; total: number } {
   const d = db();
   const where = buildWhere(query);
-  const order = buildOrderExpr(query.prefs);
+  const order = buildOrderExpr(query.prefs, query.sort ?? 'ranked');
   const pageSize = Math.min(60, Math.max(1, query.pageSize ?? 20));
   const page = Math.max(1, query.page ?? 1);
 
@@ -228,14 +236,23 @@ export function saveArticle(input: SaveInput): SaveOutcome {
 
   for (const r of recent) {
     if (titleNorm && r.title_norm && similarity(titleNorm, r.title_norm) >= SIMILARITY_THRESHOLD) {
-      const existing = d.prepare('SELECT sources FROM articles WHERE id = ?').get(r.id) as { sources: string } | undefined;
+      const existing = d
+        .prepare('SELECT sources, published_at FROM articles WHERE id = ?')
+        .get(r.id) as { sources: string; published_at: string } | undefined;
       if (existing) {
         try {
           const sources = JSON.parse(existing.sources) as { name: string; url: string }[];
           if (!sources.some((s) => s.url === input.url)) {
             sources.push({ name: input.sourceName, url: input.url });
-            d.prepare('UPDATE articles SET sources = ? WHERE id = ?').run(JSON.stringify(sources.slice(0, 5)), r.id);
           }
+          const incomingIso = input.publishedAt.toISOString();
+          const newestPub = incomingIso > existing.published_at ? incomingIso : existing.published_at;
+          d.prepare('UPDATE articles SET sources = ?, published_at = ?, fetched_at = ? WHERE id = ?').run(
+            JSON.stringify(sources.slice(0, 5)),
+            newestPub,
+            new Date().toISOString(),
+            r.id
+          );
         } catch { /* keep original sources */ }
       }
       return { saved: false, duplicateOf: r.id, reason: 'similar-title' };

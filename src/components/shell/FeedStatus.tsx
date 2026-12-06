@@ -3,7 +3,17 @@
 import {
   createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode,
 } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+
+export interface SyncMetaUpdate {
+  lastLiveUpdated?: string | null;
+  nextSyncAt?: number;
+  totalArticles?: number;
+  liveArticles?: number;
+  sourcesEnabled?: number;
+  sourcesTotal?: number;
+  processed?: number;
+}
 
 export interface FeedStatus {
   syncing: boolean;
@@ -24,6 +34,7 @@ export interface FeedStatus {
   syncMessage: string | null;
   syncNonce: number;
   triggerSync: () => Promise<void>;
+  applySyncMeta: (meta: SyncMetaUpdate) => void;
 }
 
 const DEFAULT_STATUS: FeedStatus = {
@@ -31,8 +42,8 @@ const DEFAULT_STATUS: FeedStatus = {
   stale: false,
   lastUpdated: null,
   lastLiveUpdated: null,
-  nextSyncAt: Date.now() + 30 * 60_000,
-  syncIntervalMinutes: 30,
+  nextSyncAt: Date.now() + 10 * 60_000,
+  syncIntervalMinutes: 10,
   latestRunId: null,
   runStatus: 'none',
   mode: 'live',
@@ -45,11 +56,12 @@ const DEFAULT_STATUS: FeedStatus = {
   syncMessage: null,
   syncNonce: 0,
   triggerSync: async () => {},
+  applySyncMeta: () => {},
 };
 
 export const FeedStatusContext = createContext<FeedStatus>(DEFAULT_STATUS);
 
-export type InitialFeedStatus = Omit<FeedStatus, 'syncMessage' | 'syncNonce' | 'triggerSync'>;
+export type InitialFeedStatus = Omit<FeedStatus, 'syncMessage' | 'syncNonce' | 'triggerSync' | 'applySyncMeta'>;
 
 export function FeedStatusProvider({
   value,
@@ -59,6 +71,7 @@ export function FeedStatusProvider({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [status, setStatus] = useState<InitialFeedStatus>(value);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [syncNonce, setSyncNonce] = useState(0);
@@ -77,6 +90,27 @@ export function FeedStatusProvider({
     }
   }, [value]);
 
+  const applySyncMeta = useCallback((meta: SyncMetaUpdate) => {
+    const ts = meta.lastLiveUpdated ? new Date(meta.lastLiveUpdated).getTime() : Date.now();
+    lastLiveTsRef.current = Math.max(lastLiveTsRef.current, ts);
+    const added = meta.processed ?? 0;
+    setSyncMessage(added > 0 ? `+${added} new dispatches` : 'Live feeds synced');
+    setStatus((prev) => ({
+      ...prev,
+      syncing: false,
+      stale: false,
+      mode: 'live',
+      lastLiveUpdated: meta.lastLiveUpdated ?? new Date().toISOString(),
+      lastUpdated: meta.lastLiveUpdated ?? new Date().toISOString(),
+      nextSyncAt: meta.nextSyncAt ?? Date.now() + prev.syncIntervalMinutes * 60_000,
+      totalArticles: meta.totalArticles ?? prev.totalArticles,
+      liveArticles: meta.liveArticles ?? prev.liveArticles,
+      sourcesEnabled: meta.sourcesEnabled ?? prev.sourcesEnabled,
+      sourcesTotal: meta.sourcesTotal ?? prev.sourcesTotal,
+    }));
+    setTimeout(() => setSyncMessage(null), 4500);
+  }, []);
+
   const pollStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/status', { cache: 'no-store' });
@@ -84,68 +118,48 @@ export function FeedStatusProvider({
       const data = (await res.json()) as Partial<InitialFeedStatus>;
       setStatus((prev) => ({ ...prev, ...data }));
 
-      // Refresh view only when the server actually has newer synced data (> 15s newer)
       const incomingTs = data.lastLiveUpdated ? new Date(data.lastLiveUpdated).getTime() : 0;
       if (incomingTs > lastLiveTsRef.current + 15_000 && !data.syncing) {
         lastLiveTsRef.current = incomingTs;
         setSyncNonce((n) => n + 1);
-        router.refresh();
+        if (pathname !== '/') router.refresh();
       }
     } catch {
-      // Retry silently on next poll tick
+      // Retry silently on next tick
     }
-  }, [router]);
+  }, [pathname, router]);
 
   const triggerSync = useCallback(async () => {
     setStatus((prev) => ({ ...prev, syncing: true }));
     setSyncMessage(null);
+
+    // On Command Desk (/), LiveDesk handles the atomic ?refresh=1&includeTop=1 fetch
+    // so Lead Story, Priority Dispatches, and the Stream update from the same Lambda DB.
+    if (pathname === '/') {
+      setSyncNonce((n) => n + 1);
+      return;
+    }
+
     try {
       const res = await fetch('/api/refresh', { method: 'POST' });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        throttled?: boolean;
-        message?: string;
-        processed?: number;
-        runId?: string;
-        totalArticles?: number;
-        liveArticles?: number;
-        sourcesEnabled?: number;
-        sourcesTotal?: number;
-        lastLiveUpdated?: string | null;
-        nextSyncAt?: number;
-      };
+      const data = (await res.json()) as SyncMetaUpdate & { ok?: boolean; throttled?: boolean; message?: string };
       if (data.throttled) {
-        setSyncMessage(data.message ?? 'Synced recently');
+        setSyncMessage(data.message ?? 'Synced just now');
+        setStatus((prev) => ({ ...prev, syncing: false }));
       } else if (res.ok && data.ok) {
-        const added = data.processed ?? 0;
-        setSyncMessage(added > 0 ? `+${added} new dispatches synced` : 'Feeds up to date');
-        const ts = data.lastLiveUpdated ? new Date(data.lastLiveUpdated).getTime() : Date.now();
-        lastLiveTsRef.current = ts;
-        setStatus((prev) => ({
-          ...prev,
-          syncing: false,
-          stale: false,
-          mode: 'live',
-          lastLiveUpdated: data.lastLiveUpdated ?? new Date().toISOString(),
-          lastUpdated: data.lastLiveUpdated ?? new Date().toISOString(),
-          nextSyncAt: data.nextSyncAt ?? Date.now() + prev.syncIntervalMinutes * 60_000,
-          totalArticles: data.totalArticles ?? prev.totalArticles,
-          liveArticles: data.liveArticles ?? prev.liveArticles,
-          sourcesEnabled: data.sourcesEnabled ?? prev.sourcesEnabled,
-          sourcesTotal: data.sourcesTotal ?? prev.sourcesTotal,
-        }));
-        setSyncNonce((n) => n + 1);
+        applySyncMeta(data);
         router.refresh();
       } else {
         setSyncMessage('Sync failed — retained archive');
+        setStatus((prev) => ({ ...prev, syncing: false }));
       }
     } catch {
       setSyncMessage('Network offline — cached view');
-    } finally {
       setStatus((prev) => ({ ...prev, syncing: false }));
-      setTimeout(() => setSyncMessage(null), 5000);
+    } finally {
+      setTimeout(() => setSyncMessage(null), 4500);
     }
-  }, [router]);
+  }, [pathname, router, applySyncMeta]);
 
   useEffect(() => {
     if (value.stale && !value.syncing && !autoTriggeredRef.current) {
@@ -167,7 +181,7 @@ export function FeedStatusProvider({
   }, [pollStatus]);
 
   return (
-    <FeedStatusContext.Provider value={{ ...status, syncMessage, syncNonce, triggerSync }}>
+    <FeedStatusContext.Provider value={{ ...status, syncMessage, syncNonce, triggerSync, applySyncMeta }}>
       {children}
     </FeedStatusContext.Provider>
   );

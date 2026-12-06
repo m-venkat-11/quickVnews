@@ -16,7 +16,7 @@ export const SOURCE_CATALOG: SourceCatalogEntry[] = [
   {
     id: 'pib-english',
     name: 'PIB — Press Information Bureau',
-    url: 'https://news.google.com/rss/search?q=site:pib.gov.in+when:7d&hl=en-IN&gl=IN&ceid=IN:en',
+    url: 'https://news.google.com/rss/search?q=site:pib.gov.in+when:3d&hl=en-IN&gl=IN&ceid=IN:en',
     kind: 'official',
     tier: 1,
     categories: ['government', 'india', 'politics'],
@@ -24,7 +24,7 @@ export const SOURCE_CATALOG: SourceCatalogEntry[] = [
   {
     id: 'rbi-policy',
     name: 'RBI & Monetary Policy Wire',
-    url: 'https://news.google.com/rss/search?q=("Reserve+Bank+of+India"+OR+"RBI+MPC"+OR+site:rbi.org.in)+when:7d&hl=en-IN&gl=IN&ceid=IN:en',
+    url: 'https://news.google.com/rss/search?q=("Reserve+Bank+of+India"+OR+"RBI+MPC"+OR+site:rbi.org.in)+when:3d&hl=en-IN&gl=IN&ceid=IN:en',
     kind: 'official',
     tier: 1,
     categories: ['economy'],
@@ -32,7 +32,7 @@ export const SOURCE_CATALOG: SourceCatalogEntry[] = [
   {
     id: 'isro-space',
     name: 'ISRO & Indian Space Wire',
-    url: 'https://news.google.com/rss/search?q=(ISRO+OR+Gaganyaan+OR+Chandrayaan+OR+site:isro.gov.in)+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
+    url: 'https://news.google.com/rss/search?q=(ISRO+OR+Gaganyaan+OR+Chandrayaan+OR+site:isro.gov.in)+when:7d&hl=en-IN&gl=IN&ceid=IN:en',
     kind: 'official',
     tier: 1,
     categories: ['science'],
@@ -48,7 +48,7 @@ export const SOURCE_CATALOG: SourceCatalogEntry[] = [
   {
     id: 'upsc-appsc-alerts',
     name: 'UPSC & APPSC Notifications',
-    url: 'https://news.google.com/rss/search?q=(UPSC+OR+APPSC+OR+"SSC+CGL")+("notification"+OR+"calendar"+OR+"exam"+OR+"recruitment")+when:14d&hl=en-IN&gl=IN&ceid=IN:en',
+    url: 'https://news.google.com/rss/search?q=(UPSC+OR+APPSC+OR+"SSC+CGL")+("notification"+OR+"calendar"+OR+"exam"+OR+"recruitment")+when:7d&hl=en-IN&gl=IN&ceid=IN:en',
     kind: 'official',
     tier: 1,
     categories: ['jobs'],
@@ -244,7 +244,7 @@ export const SOURCE_CATALOG: SourceCatalogEntry[] = [
   {
     id: 'defence-wire',
     name: 'India Defence & Security Wire',
-    url: 'https://news.google.com/rss/search?q=("Indian+Army"+OR+"Indian+Navy"+OR+"Indian+Air+Force"+OR+DRDO+OR+"defence+ministry")+when:7d&hl=en-IN&gl=IN&ceid=IN:en',
+    url: 'https://news.google.com/rss/search?q=("Indian+Army"+OR+"Indian+Navy"+OR+"Indian+Air+Force"+OR+DRDO+OR+"defence+ministry")+when:3d&hl=en-IN&gl=IN&ceid=IN:en',
     kind: 'rss',
     tier: 2,
     categories: ['defence'],

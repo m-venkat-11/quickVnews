@@ -1,31 +1,35 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Icon, MeridianLogo } from '@/components/icons';
 
-const PRIMARY: { href: string; label: string; icon: string }[] = [
+const CORE_DESKS: { href: string; label: string; icon: string }[] = [
   { href: '/', label: 'Command Desk', icon: 'bolt' },
   { href: '/brief', label: 'Daily Brief', icon: 'doc' },
   { href: '/topic/geopolitics', label: 'Geopolitics Map', icon: 'globe' },
-  { href: '/topic/india', label: 'India National', icon: 'india' },
-  { href: '/topic/world', label: 'World Affairs', icon: 'world' },
-  { href: '/topic/ap', label: 'Andhra Pradesh', icon: 'ap' },
-  { href: '/topic/visakhapatnam', label: 'Visakhapatnam', icon: 'vizag' },
+  { href: '/upsc', label: 'Exam Radar', icon: 'upsc' },
 ];
 
-const DOMAINS: { href: string; label: string; icon: string }[] = [
+const KEY_BEATS: { href: string; label: string; icon: string }[] = [
+  { href: '/topic/india', label: 'India National', icon: 'india' },
+  { href: '/topic/ap', label: 'Andhra & Vizag', icon: 'vizag' },
   { href: '/topic/economy', label: 'Economy & RBI', icon: 'economy' },
+  { href: '/topic/defence', label: 'Defence', icon: 'defence' },
+];
+
+const MORE_BEATS: { href: string; label: string; icon: string }[] = [
+  { href: '/topic/world', label: 'World Affairs', icon: 'world' },
+  { href: '/topic/visakhapatnam', label: 'Visakhapatnam', icon: 'map-pin' },
   { href: '/topic/ai', label: 'AI & Chips', icon: 'ai' },
   { href: '/topic/science', label: 'Science & Space', icon: 'science' },
-  { href: '/topic/defence', label: 'Defence', icon: 'defence' },
   { href: '/topic/environment', label: 'Climate', icon: 'environment' },
   { href: '/topic/government', label: 'Schemes & Policy', icon: 'government' },
   { href: '/topic/jobs', label: 'Exams & Jobs', icon: 'jobs' },
 ];
 
-const STUDY: { href: string; label: string; icon: string }[] = [
-  { href: '/upsc', label: 'Exam Radar', icon: 'upsc' },
+const STUDY_TOOLS: { href: string; label: string; icon: string }[] = [
   { href: '/revision', label: 'Spaced Revision', icon: 'revision' },
   { href: '/bookmarks', label: 'Saved & Analytics', icon: 'bookmark' },
   { href: '/facts', label: 'Concept Capsules', icon: 'sparkles' },
@@ -34,14 +38,17 @@ const STUDY: { href: string; label: string; icon: string }[] = [
 
 export function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const inMoreBeat = MORE_BEATS.some((b) => pathname.startsWith(b.href));
+  const [beatsExpanded, setBeatsExpanded] = useState(inMoreBeat);
+
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
 
   return (
     <>
-      <nav className="nav-section" aria-label="Intelligence Desks">
-        <div className="nav-label">Briefings</div>
-        {PRIMARY.map((item) => (
+      <nav className="nav-section" aria-label="Primary Desks">
+        <div className="nav-label">Desks</div>
+        {CORE_DESKS.map((item) => (
           <Link
             key={item.href}
             href={item.href}
@@ -49,14 +56,25 @@ export function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
             className={`nav-link${isActive(item.href) ? ' active' : ''}`}
           >
             <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
-            {item.label}
+            <span>{item.label}</span>
           </Link>
         ))}
       </nav>
 
-      <nav className="nav-section" aria-label="Subject Domains">
-        <div className="nav-label">Domains</div>
-        {DOMAINS.map((item) => (
+      <nav className="nav-section" aria-label="Regional and Subject Beats">
+        <div className="flex items-center justify-between">
+          <div className="nav-label">Beats</div>
+          <button
+            type="button"
+            className="nav-collapse-btn"
+            onClick={() => setBeatsExpanded((v) => !v)}
+            aria-expanded={beatsExpanded}
+          >
+            <span>{beatsExpanded ? 'Less' : 'More'}</span>
+            <Icon name={beatsExpanded ? 'chevron-down' : 'chevron-right'} size={12} />
+          </button>
+        </div>
+        {KEY_BEATS.map((item) => (
           <Link
             key={item.href}
             href={item.href}
@@ -64,42 +82,56 @@ export function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
             className={`nav-link${isActive(item.href) ? ' active' : ''}`}
           >
             <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
-            {item.label}
+            <span>{item.label}</span>
+          </Link>
+        ))}
+        {beatsExpanded &&
+          MORE_BEATS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={onNavigate}
+              className={`nav-link${isActive(item.href) ? ' active' : ''}`}
+            >
+              <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
+              <span>{item.label}</span>
+            </Link>
+          ))}
+      </nav>
+
+      <nav className="nav-section" aria-label="Study Studio">
+        <div className="nav-label">Study Studio</div>
+        {STUDY_TOOLS.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={`nav-link${isActive(item.href) ? ' active' : ''}`}
+          >
+            <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
+            <span>{item.label}</span>
           </Link>
         ))}
       </nav>
 
-      <nav className="nav-section" aria-label="Study and System" style={{ marginTop: 'auto' }}>
-        <div className="nav-label">Preparation</div>
-        {STUDY.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            className={`nav-link${isActive(item.href) ? ' active' : ''}`}
-          >
-            <span className="nl-icon"><Icon name={item.icon} size={16} /></span>
-            {item.label}
-          </Link>
-        ))}
-        <div className="nav-label" style={{ marginTop: 6 }}>System</div>
+      <div className="sidebar-footer">
         <Link
           href="/settings"
           onClick={onNavigate}
-          className={`nav-link${pathname.startsWith('/settings') ? ' active' : ''}`}
+          className={`sidebar-util-btn${pathname.startsWith('/settings') ? ' active' : ''}`}
         >
-          <span className="nl-icon"><Icon name="settings" size={16} /></span>
-          Preferences
+          <Icon name="settings" size={14} />
+          <span>Settings</span>
         </Link>
         <Link
           href="/admin"
           onClick={onNavigate}
-          className={`nav-link${pathname.startsWith('/admin') ? ' active' : ''}`}
+          className={`sidebar-util-btn${pathname.startsWith('/admin') ? ' active' : ''}`}
         >
-          <span className="nl-icon"><Icon name="activity" size={16} /></span>
-          Pipeline Health
+          <Icon name="activity" size={14} />
+          <span>Pipeline</span>
         </Link>
-      </nav>
+      </div>
     </>
   );
 }

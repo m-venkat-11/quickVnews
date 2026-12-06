@@ -13,13 +13,12 @@ export async function POST(req: Request) {
   const now = Date.now();
   const force = new URL(req.url).searchParams.get('force') === '1' && isAdminRequest(req.headers);
 
-  // Guard against spam clicks: 30s cooldown unless already running or forced by admin
-  if (!force && !isIngestionRunning() && globalCooldown.__meridianLastManualRefresh && now - globalCooldown.__meridianLastManualRefresh < 30_000) {
-    const waitSec = Math.ceil((30_000 - (now - globalCooldown.__meridianLastManualRefresh)) / 1000);
+  // Brief 5s anti-double-click guard instead of blocking real refreshes
+  if (!force && !isIngestionRunning() && globalCooldown.__meridianLastManualRefresh && now - globalCooldown.__meridianLastManualRefresh < 5_000) {
     return NextResponse.json({
       ok: true,
       throttled: true,
-      message: `Synced moments ago. Try again in ${waitSec}s.`,
+      message: 'Synced just now.',
       totalArticles: articleCount(),
       liveArticles: liveArticleCount(),
     });
